@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../server.js";
+import { ProjectRepository } from "../repositories/project-repository.js";
+import { FakeStorageAdapter } from "../adapters/storage.fake.js";
+import { FakeRegistryAdapter } from "../adapters/registry.fake.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 describe("publication route", () => {
   it("returns 409 when quality gates are unmet", async () => {
@@ -18,5 +24,21 @@ describe("publication route", () => {
     expect(created.statusCode).toBe(201);
     expect(imported.statusCode).toBe(200);
     await app.close();
+  });
+
+  it("prepares encrypted storage and a 0G mainnet transaction", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "blackbox-api-publish-"));
+    try {
+      const repository = new ProjectRepository();
+      const app = buildApp({ repository, storage: new FakeStorageAdapter(directory), registry: new FakeRegistryAdapter() });
+      const project = repository.create();
+      const record = repository.get(project.id)!;
+      record.metrics = { heldOutAccuracy: 0.9, unsafeCommandRate: 0 };
+      record.transitions = ["t1", "t2", "t3", "t4"].map((id, index) => ({ id, fromState: `s${index}`, eventKey: `tx:${index}`, toState: `s${index + 1}`, evidenceEventIds: [`e${index}`], confidence: 0.9, status: "confirmed" as const, commandHex: `0${index + 1}02` }));
+      const response = await app.inject({ method: "POST", url: `/projects/${project.id}/publications`, payload: { version: 1 } });
+      expect(response.statusCode).toBe(201);
+      expect(response.json()).toMatchObject({ status: "prepared", transaction: { chainId: 16661 }, recoveryKeyJwk: { kty: "oct" } });
+      await app.close();
+    } finally { await rm(directory, { recursive: true, force: true }); }
   });
 });

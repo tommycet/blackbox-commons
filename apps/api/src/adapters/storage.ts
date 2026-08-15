@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Indexer, ZgFile } from "@0gfoundation/0g-storage-ts-sdk";
+import type { Signer } from "ethers";
 
 export interface EncryptedArtifact {
   bytes: Uint8Array;
@@ -14,6 +16,23 @@ export interface StorageAdapter {
 
 export interface ZeroGStorageClient {
   uploadEncryptedFile(filePath: string): Promise<{ root: string }>;
+}
+
+export function createZeroGStorageClient(options: { indexerUrl: string; blockchainRpc: string; signer: Signer }): ZeroGStorageClient {
+  const indexer = new Indexer(options.indexerUrl);
+  return {
+    async uploadEncryptedFile(filePath: string): Promise<{ root: string }> {
+      const file = await ZgFile.fromFilePath(filePath);
+      try {
+        const [result, error] = await indexer.upload(file, options.blockchainRpc, options.signer);
+        if (error) throw error;
+        if ("rootHash" in result) return { root: result.rootHash };
+        return { root: result.rootHashes[0] };
+      } finally {
+        await file.close();
+      }
+    },
+  };
 }
 
 export class ZeroGStorageAdapter implements StorageAdapter {

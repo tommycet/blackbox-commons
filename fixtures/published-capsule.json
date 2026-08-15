@@ -1,0 +1,80 @@
+{
+  "capsule": {
+    "schemaVersion": 1,
+    "controllerFamily": "Candlepin-2008",
+    "states": [
+      "Idle",
+      "BallInFlight",
+      "AwaitingPinset",
+      "PinsetCycling",
+      "ScoreReady"
+    ],
+    "transitions": [
+      {
+        "id": "t1",
+        "fromState": "Idle",
+        "eventKey": "tx:1",
+        "toState": "BallInFlight",
+        "evidenceEventIds": [
+          "fixture-e1"
+        ],
+        "confidence": 0.9,
+        "status": "confirmed",
+        "commandHex": "0102"
+      },
+      {
+        "id": "t2",
+        "fromState": "BallInFlight",
+        "eventKey": "tx:2",
+        "toState": "AwaitingPinset",
+        "evidenceEventIds": [
+          "fixture-e2"
+        ],
+        "confidence": 0.9,
+        "status": "confirmed",
+        "commandHex": "0202"
+      },
+      {
+        "id": "t3",
+        "fromState": "AwaitingPinset",
+        "eventKey": "tx:3",
+        "toState": "PinsetCycling",
+        "evidenceEventIds": [
+          "fixture-e3"
+        ],
+        "confidence": 0.9,
+        "status": "confirmed",
+        "commandHex": "0302"
+      },
+      {
+        "id": "t4",
+        "fromState": "PinsetCycling",
+        "eventKey": "tx:4",
+        "toState": "ScoreReady",
+        "evidenceEventIds": [
+          "fixture-e4"
+        ],
+        "confidence": 0.9,
+        "status": "confirmed",
+        "commandHex": "0402"
+      }
+    ],
+    "safeCommandHexes": [
+      "0102",
+      "0202",
+      "0302",
+      "0402"
+    ],
+    "heldOutAccuracy": 0.9,
+    "unsafeCommandRate": 0,
+    "humanConfirmedTransitionCount": 4,
+    "signerAddress": "0x0000000000000000000000000000000000000001"
+  },
+  "registry": {
+    "digest": "38d6449bdf625854ef86ec852adf9f2ba431be0de83266d536d7a98f4aa6cf8b",
+    "storageRoot": "fake://local-fixture",
+    "version": 1,
+    "heldOutAccuracy": 0.9,
+    "unsafeCommandRate": 0
+  }
+}
