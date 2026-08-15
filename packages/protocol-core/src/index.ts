@@ -13,3 +13,28 @@ export {
   type TraceEvent,
   type TransitionStatus,
 } from "./schema.js";
+
+export { normalizeEvents, buildLabeledPaths, buildPrefixTree, mergePrefixTreeNodes } from "./normalize.js";
+export type { PacketSignature, LabeledPath, PrefixTreeNode } from "./normalize.js";
+
+export {
+  inferProtocol,
+  inferProtocolWithStats,
+  type InferredProtocol,
+} from "./infer.js";
+
+export {
+  interpret,
+  createProtocolCapsule,
+  updateTransitionStatus,
+  type InterpretationResult,
+} from "./interpreter.js";
+
+export {
+  evaluateHeldOut,
+  evaluateTraining,
+  computeMetrics,
+  requiresReview,
+  mergeProtocols,
+  type EvaluationResult,
+} from "./evaluate.js";
