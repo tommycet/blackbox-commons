@@ -1,4 +1,4 @@
-import { Interface, keccak256, toUtf8Bytes } from "ethers";
+import { Interface } from "ethers";
 import type { ProtocolCapsule } from "@blackbox/protocol-core";
 
 export const ZERO_G_MAINNET_CHAIN_ID = 16661;
@@ -12,7 +12,7 @@ export interface PublishPayload {
 }
 
 export interface RegistryAdapter {
-  buildPublishPayload(capsule: ProtocolCapsule, storageRoot: string, version?: number): Promise<PublishPayload>;
+  buildPublishPayload(capsule: ProtocolCapsule, capsuleDigest: string, storageRoot: string, version?: number): Promise<PublishPayload>;
 }
 
 export class ZeroGRegistryAdapter implements RegistryAdapter {
@@ -22,13 +22,13 @@ export class ZeroGRegistryAdapter implements RegistryAdapter {
     if (!/^0x[0-9a-fA-F]{40}$/.test(registryAddress)) throw new Error("Invalid registry address");
   }
 
-  async buildPublishPayload(capsule: ProtocolCapsule, storageRoot: string, version = 1): Promise<PublishPayload> {
+  async buildPublishPayload(capsule: ProtocolCapsule, capsuleDigest: string, storageRoot: string, version = 1): Promise<PublishPayload> {
     if (!storageRoot) throw new Error("Storage root is required");
-    const capsuleHash = keccak256(toUtf8Bytes(JSON.stringify(capsule)));
+    if (!/^[0-9a-f]{64}$/i.test(capsuleDigest)) throw new Error("Capsule digest must be a SHA-256 hex digest");
     return {
       chainId: ZERO_G_MAINNET_CHAIN_ID,
       to: this.registryAddress,
-      data: this.encoder.encodeFunctionData("publishCapsule", [capsuleHash, storageRoot, version, Math.round(capsule.heldOutAccuracy * 10_000), Math.round(capsule.unsafeCommandRate * 10_000)]),
+      data: this.encoder.encodeFunctionData("publishCapsule", [`0x${capsuleDigest}`, storageRoot, version, Math.round(capsule.heldOutAccuracy * 10_000), Math.round(capsule.unsafeCommandRate * 10_000)]),
       value: "0x0",
     };
   }

@@ -12,6 +12,7 @@ import { createZeroGStorageClient, ZeroGStorageAdapter } from "./adapters/storag
 import { ZeroGRegistryAdapter } from "./adapters/registry.js";
 import { ZeroGComputeAdapter } from "./adapters/compute.js";
 import { JsonRpcProvider, Wallet } from "ethers";
+import { z } from "zod";
 
 export interface ApiDependencies {
   repository?: ProjectRepository;
@@ -78,12 +79,14 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
       const capsule = buildPublishableCapsule(request.body.capsule);
       const serialized = JSON.stringify(capsule);
       const digest = capsuleDigest(serialized);
-      const bytes = new TextEncoder().encode(JSON.stringify(request.body.envelope));
+      const envelope = z.object({ iv: z.string().min(1), ciphertext: z.string().min(1), tag: z.string().min(1), digest: z.string().regex(/^[0-9a-f]{64}$/i) }).parse(request.body.envelope);
+      if (envelope.digest !== digest) throw new Error("Encrypted envelope digest does not match the prepared capsule");
+      const bytes = new TextEncoder().encode(JSON.stringify(envelope));
       const storageRoot = await storage.upload({ bytes, digest: createHash("sha256").update(bytes).digest("hex") });
       current.capsule = capsule;
       current.publication = { storageRoot, digest, version: request.body?.version ?? 1 };
       repository.persist(current);
-      const transaction = dependencies.registry ? await dependencies.registry.buildPublishPayload(capsule, storageRoot, current.publication.version) : undefined;
+      const transaction = dependencies.registry ? await dependencies.registry.buildPublishPayload(capsule, digest, storageRoot, current.publication.version) : undefined;
       return reply.code(201).send({ status: "prepared", capsule, storageRoot, digest, version: current.publication.version, transaction });
     } catch (error) {
       return reply.code(409).send({ code: "PROTOCOL_NOT_PUBLISHABLE", message: error instanceof Error ? error.message : "Protocol quality gates are unmet" });

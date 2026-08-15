@@ -6,6 +6,7 @@ import { FakeRegistryAdapter } from "../adapters/registry.fake.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { capsuleDigest } from "@blackbox/protocol-crypto";
 
 describe("publication route", () => {
   it("returns 409 when quality gates are unmet", async () => {
@@ -36,10 +37,20 @@ describe("publication route", () => {
       record.metrics = { heldOutAccuracy: 0.9, unsafeCommandRate: 0 };
       record.transitions = ["t1", "t2", "t3", "t4"].map((id, index) => ({ id, fromState: `s${index}`, eventKey: `tx:${index}`, toState: `s${index + 1}`, evidenceEventIds: [`e${index}`], confidence: 0.9, status: "confirmed" as const, commandHex: `0${index + 1}02` }));
       const capsule = { schemaVersion: 1, controllerFamily: "Candlepin-2008", states: [], transitions: record.transitions, safeCommandHexes: record.transitions.map((transition) => transition.commandHex), heldOutAccuracy: 0.9, unsafeCommandRate: 0, humanConfirmedTransitionCount: 4, signerAddress: "0x0000000000000000000000000000000000000000" };
-      const response = await app.inject({ method: "POST", url: `/projects/${project.id}/publications`, payload: { version: 1, capsule, envelope: { iv: "client", ciphertext: "client-only", tag: "client", digest: "client" } } });
+      const digest = capsuleDigest(JSON.stringify(capsule));
+      const response = await app.inject({ method: "POST", url: `/projects/${project.id}/publications`, payload: { version: 1, capsule, envelope: { iv: "client", ciphertext: "client-only", tag: "client", digest } } });
       expect(response.statusCode).toBe(201);
       expect(response.json()).toMatchObject({ status: "prepared", transaction: { chainId: 16661 } });
       await app.close();
     } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+
+  it("rejects a ciphertext envelope not bound to the prepared capsule digest", async () => {
+    const app = buildApp();
+    const capsule = { schemaVersion: 1, controllerFamily: "Candlepin-2008", states: [], transitions: ["t1", "t2", "t3", "t4"].map((id, index) => ({ id, fromState: `s${index}`, eventKey: `tx:${index}`, toState: `s${index + 1}`, evidenceEventIds: [`e${index}`], confidence: 0.9, status: "confirmed", commandHex: `0${index + 1}02` })), safeCommandHexes: ["0102", "0202", "0302", "0402"], heldOutAccuracy: 0.9, unsafeCommandRate: 0, humanConfirmedTransitionCount: 4, signerAddress: "0x0000000000000000000000000000000000000001" };
+    const response = await app.inject({ method: "POST", url: "/projects/p1/publications", payload: { capsule, envelope: { iv: "x", ciphertext: "x", tag: "x", digest: "00".repeat(32) } } });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().message).toContain("digest");
+    await app.close();
   });
 });
