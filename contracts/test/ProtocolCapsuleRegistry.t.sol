@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {ProtocolCapsuleRegistry} from "../src/ProtocolCapsuleRegistry.sol";
+import {DeployProtocolCapsuleRegistry} from "../script/DeployProtocolCapsuleRegistry.s.sol";
 
 contract ProtocolCapsuleRegistryTest is Test {
     ProtocolCapsuleRegistry private registry;
@@ -63,5 +64,14 @@ contract ProtocolCapsuleRegistryTest is Test {
     function testAccuracyBoundary() public {
         registry.publishCapsule(bytes32("capsule"), "0g://root", 1, 8000, 0);
         assertEq(registry.accuracyOf(bytes32("capsule"), 1), 8000);
+    }
+}
+
+contract DeployScriptGuardTest is Test {
+    function testRejectsNonMainnetDeployment() public {
+        DeployProtocolCapsuleRegistry script = new DeployProtocolCapsuleRegistry();
+        vm.chainId(1);
+        vm.expectRevert(abi.encodeWithSelector(DeployProtocolCapsuleRegistry.UnexpectedChain.selector, 1));
+        script.run();
     }
 }

@@ -48,6 +48,8 @@ forge script script/DeployProtocolCapsuleRegistry.s.sol:DeployProtocolCapsuleReg
   --rpc-url https://evmrpc.0g.ai --broadcast --verify
 ```
 
+The script reverts with `UnexpectedChain` unless `block.chainid` is `16661`, so a misdirected deployment fails before broadcast.
+
 Record the deployed address, deployment transaction, encrypted 0G Storage root, capsule digest, metrics, and publisher in the hackathon submission. Set `PROTOCOL_CAPSULE_REGISTRY_ADDRESS` in `.env` only after deployment.
 
 ## Real Storage and Compute

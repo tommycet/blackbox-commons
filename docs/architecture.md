@@ -13,6 +13,7 @@ Blackbox Commons is a synthetic-only protocol archaeology lab for the `Candlepin
 7. The onchain `capsuleHash` is exactly the canonical SHA-256 capsule digest, and the API refuses an envelope whose digest does not match the prepared capsule.
 8. `POST /projects/:id/probes` rejects any command that lacks a human-confirmed transition, and `interpret` lists only confirmed commands as eligible.
 9. The API returns a signable `publishCapsule` transaction only when `PROTOCOL_CAPSULE_REGISTRY_ADDRESS` is configured; otherwise it reports `registryConfigured: false`.
+10. Held-out accuracy compares each confirmed transition's predicted outcome against the actual next observation in the same session, and the unsafe-command rate is the share of transmitted commands with no confirmed transition.
 
 ## Publication Gates
 
