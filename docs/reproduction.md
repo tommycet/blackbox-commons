@@ -15,6 +15,18 @@ pnpm verify:capsule
 
 The fixture verifier prints a matching digest, `0.90` held-out accuracy, zero unsafe-command rate, and four confirmed transitions.
 
+## Run the App
+
+```bash
+# terminal 1
+pnpm --filter @blackbox/api start
+
+# terminal 2
+pnpm --filter @blackbox/web dev
+```
+
+The Vite development server proxies `/projects` to the API. For separate browser/API deployments, set `VITE_API_BASE_URL` to the API origin.
+
 ## 0G Mainnet Deployment
 
 The registry is configured for 0G mainnet chain ID `16661` and `https://evmrpc.0g.ai`. A deployment is deliberately not included until the operator supplies a funded deployment key; no address or transaction link is fabricated.

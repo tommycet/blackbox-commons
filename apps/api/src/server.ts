@@ -97,7 +97,9 @@ export async function startServer(port = Number(process.env.PORT ?? 3000)): Prom
 }
 
 export function createProductionDependencies(environment: NodeJS.ProcessEnv): ApiDependencies {
-  if (environment.NODE_ENV !== "production") return {};
+  if (environment.NODE_ENV !== "production") {
+    return environment.BLACKBOX_SQLITE_PATH ? { repository: new ProjectRepository(environment.BLACKBOX_SQLITE_PATH) } : {};
+  }
   const required = ["ZERO_G_STORAGE_INDEXER_URL", "ZERO_G_EVM_RPC_URL", "ZERO_G_STORAGE_PRIVATE_KEY", "PROTOCOL_CAPSULE_REGISTRY_ADDRESS"] as const;
   for (const name of required) {
     if (!environment[name]) throw new Error(`Missing required production configuration: ${name}`);
@@ -105,6 +107,7 @@ export function createProductionDependencies(environment: NodeJS.ProcessEnv): Ap
   const provider = new JsonRpcProvider(environment.ZERO_G_EVM_RPC_URL);
   const signer = new Wallet(environment.ZERO_G_STORAGE_PRIVATE_KEY!, provider);
   const dependencies: ApiDependencies = {
+    repository: new ProjectRepository(environment.BLACKBOX_SQLITE_PATH ?? "./blackbox-commons.sqlite"),
     storage: new ZeroGStorageAdapter(createZeroGStorageClient({ indexerUrl: environment.ZERO_G_STORAGE_INDEXER_URL!, blockchainRpc: environment.ZERO_G_EVM_RPC_URL!, signer })),
     registry: new ZeroGRegistryAdapter(environment.PROTOCOL_CAPSULE_REGISTRY_ADDRESS!),
   };
