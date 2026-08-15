@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from "fastify";
-import { capsuleDigest, encryptCapsule, exportCapsuleKey, generateCapsuleKey, importCapsuleKey } from "@blackbox/protocol-crypto";
+import { capsuleDigest } from "@blackbox/protocol-crypto";
 import { createHash } from "node:crypto";
 import { buildPublishableCapsule, applyReview, createReviewHistory, evaluateHeldOut, inferProtocol, interpret, type CandidateTransition, type TraceEvent } from "@blackbox/protocol-core";
 import { ProjectRepository } from "./repositories/project-repository.js";
@@ -59,23 +59,31 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
     repository.persist(current);
     return reply.send(metrics);
   });
-  app.post<{ Params: { projectId: string }; Body?: { signerAddress?: string; version?: number; encryptionKeyJwk?: JsonWebKey } }>("/projects/:projectId/publications", async (request, reply) => {
+  app.post<{ Params: { projectId: string }; Body?: { signerAddress?: string } }>("/projects/:projectId/publications/prepare", async (request, reply) => {
     const current = project(request);
     const metrics = current.metrics ?? { heldOutAccuracy: 0, unsafeCommandRate: 1 };
     try {
       const capsule = buildPublishableCapsule({ transitions: current.transitions, metrics, signerAddress: request.body?.signerAddress, states: [] });
       const serialized = JSON.stringify(capsule);
       const digest = capsuleDigest(serialized);
-      const key = request.body?.encryptionKeyJwk ? await importCapsuleKey(request.body.encryptionKeyJwk) : await generateCapsuleKey();
-      const recoveryKeyJwk = request.body?.encryptionKeyJwk ?? await exportCapsuleKey(key);
-      const envelope = await encryptCapsule(serialized, key);
-      const bytes = new TextEncoder().encode(JSON.stringify(envelope));
+      return reply.send({ capsule, digest });
+    } catch (error) {
+      return reply.code(409).send({ code: "PROTOCOL_NOT_PUBLISHABLE", message: error instanceof Error ? error.message : "Protocol quality gates are unmet" });
+    }
+  });
+  app.post<{ Params: { projectId: string }; Body: { capsule: ReturnType<typeof JSON.parse>; envelope: unknown; signerAddress?: string; version?: number } }>("/projects/:projectId/publications", async (request, reply) => {
+    const current = project(request);
+    try {
+      const capsule = buildPublishableCapsule(request.body.capsule);
+      const serialized = JSON.stringify(capsule);
+      const digest = capsuleDigest(serialized);
+      const bytes = new TextEncoder().encode(JSON.stringify(request.body.envelope));
       const storageRoot = await storage.upload({ bytes, digest: createHash("sha256").update(bytes).digest("hex") });
       current.capsule = capsule;
       current.publication = { storageRoot, digest, version: request.body?.version ?? 1 };
       repository.persist(current);
       const transaction = dependencies.registry ? await dependencies.registry.buildPublishPayload(capsule, storageRoot, current.publication.version) : undefined;
-      return reply.code(201).send({ status: "prepared", capsule, storageRoot, digest, version: current.publication.version, transaction, recoveryKeyJwk });
+      return reply.code(201).send({ status: "prepared", capsule, storageRoot, digest, version: current.publication.version, transaction });
     } catch (error) {
       return reply.code(409).send({ code: "PROTOCOL_NOT_PUBLISHABLE", message: error instanceof Error ? error.message : "Protocol quality gates are unmet" });
     }

@@ -35,9 +35,10 @@ describe("publication route", () => {
       const record = repository.get(project.id)!;
       record.metrics = { heldOutAccuracy: 0.9, unsafeCommandRate: 0 };
       record.transitions = ["t1", "t2", "t3", "t4"].map((id, index) => ({ id, fromState: `s${index}`, eventKey: `tx:${index}`, toState: `s${index + 1}`, evidenceEventIds: [`e${index}`], confidence: 0.9, status: "confirmed" as const, commandHex: `0${index + 1}02` }));
-      const response = await app.inject({ method: "POST", url: `/projects/${project.id}/publications`, payload: { version: 1 } });
+      const capsule = { schemaVersion: 1, controllerFamily: "Candlepin-2008", states: [], transitions: record.transitions, safeCommandHexes: record.transitions.map((transition) => transition.commandHex), heldOutAccuracy: 0.9, unsafeCommandRate: 0, humanConfirmedTransitionCount: 4, signerAddress: "0x0000000000000000000000000000000000000000" };
+      const response = await app.inject({ method: "POST", url: `/projects/${project.id}/publications`, payload: { version: 1, capsule, envelope: { iv: "client", ciphertext: "client-only", tag: "client", digest: "client" } } });
       expect(response.statusCode).toBe(201);
-      expect(response.json()).toMatchObject({ status: "prepared", transaction: { chainId: 16661 }, recoveryKeyJwk: { kty: "oct" } });
+      expect(response.json()).toMatchObject({ status: "prepared", transaction: { chainId: 16661 } });
       await app.close();
     } finally { await rm(directory, { recursive: true, force: true }); }
   });

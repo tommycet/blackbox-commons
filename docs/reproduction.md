@@ -42,7 +42,7 @@ Record the deployed address, deployment transaction, encrypted 0G Storage root, 
 
 ## Real Storage and Compute
 
-Copy `.env.example` to `.env`. Configure a funded 0G Storage signer and indexer URL. The concrete Storage client wraps the official `Indexer.upload(ZgFile, rpc, signer)` SDK path. 0G Compute is optional; its Router response is strictly validated and never used as protocol truth.
+Copy `.env.example` to `.env`. Configure a funded 0G Storage signer and indexer URL. The concrete Storage client wraps the official `Indexer.upload(ZgFile, rpc, signer)` SDK path. The browser generates and retains the capsule AES recovery JWK locally before the API receives the ciphertext envelope. 0G Compute is optional; its Router response is strictly validated and never used as protocol truth.
 
 ## Synthetic Boundary
 

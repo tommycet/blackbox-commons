@@ -6,8 +6,8 @@ Blackbox Commons is a synthetic-only protocol archaeology lab for the `Candlepin
 
 1. `packages/controller` emits deterministic opaque trace frames and keeps private state internal.
 2. `packages/protocol-core` normalizes evidence, infers candidate transitions deterministically, requires explicit human confirmation, and enforces publication gates.
-3. `packages/protocol-crypto` canonicalizes, hashes, and encrypts a capsule with AES-256-GCM using a random 96-bit IV.
-4. `apps/api` sends only encrypted bytes to 0G Storage. The caller retains the AES recovery key as JWK; it is never persisted on chain or in the project record.
+3. The browser uses Web Crypto to canonicalize, hash, and encrypt a capsule with AES-256-GCM using a random 96-bit IV.
+4. `apps/api` accepts only the client-created envelope and sends encrypted bytes to 0G Storage. The browser retains the AES recovery key as JWK in local storage; it is never sent to the API, persisted on chain, or placed in the project record.
 5. 0G Compute receives transition metadata and evidence counts only. It cannot confirm transitions or introduce probe commands; malformed responses fall back deterministically.
 6. `ProtocolCapsuleRegistry` stores only capsule digest/hash, encrypted Storage root, version, metrics, publisher, and timestamp on 0G Chain.
 
