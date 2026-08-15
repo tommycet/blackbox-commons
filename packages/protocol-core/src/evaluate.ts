@@ -9,61 +9,67 @@ export interface EvaluationResult {
   transitionCoverage: Map<string, number>;
 }
 
+export function predictedObservation(transition: CandidateTransition): Observation | undefined {
+  const prefix = "observation_";
+  if (!transition.toState.startsWith(prefix)) return undefined;
+  const candidate = transition.toState.slice(prefix.length);
+  return (["ball_entered", "pins_set", "cycle_complete", "foul"] as Observation[]).find((observation) => observation === candidate);
+}
+
+function signatureOf(event: TraceEvent): string {
+  const payloadHex = event.payloadHex ?? "";
+  return `${event.direction}:${payloadHex.slice(0, 2) || "00"}:${payloadHex.slice(2, 4) || "00"}`;
+}
+
 export function evaluateHeldOut(
   capsule: ProtocolCapsule,
   heldOutEvents: TraceEvent[],
 ): EvaluationResult {
-  const { transitions } = capsule;
-  const confirmedTransitions = transitions.filter((t) => t.status === "confirmed");
+  const confirmedTransitions = capsule.transitions.filter((transition) => transition.status === "confirmed");
+  const confirmedByKey = new Map(confirmedTransitions.map((transition) => [transition.eventKey, transition]));
 
   let correctPredictions = 0;
   let totalPredictions = 0;
+  let transmittedCommands = 0;
   let unsafeCommands = 0;
 
   const transitionCounts = new Map<string, number>();
   const transitionCorrect = new Map<string, number>();
 
-  for (let i = 0; i < heldOutEvents.length - 1; i++) {
-    const currentEvent = heldOutEvents[i];
-    const nextEvent = heldOutEvents[i + 1];
+  for (let index = 0; index < heldOutEvents.length; index += 1) {
+    const currentEvent = heldOutEvents[index];
+    if (currentEvent.direction !== "tx") continue;
+    transmittedCommands += 1;
 
-    const key = `${currentEvent.direction}:${currentEvent.payloadHex?.substring(0, 2) || "00"}:${
-      currentEvent.payloadHex?.substring(2, 4) || "00"
-    }`;
-
-    const matchingTransition = confirmedTransitions.find((transition) => transition.eventKey === key);
-
-    if (matchingTransition) {
-      totalPredictions++;
-      const transitionKey = matchingTransition.id;
-      transitionCounts.set(transitionKey, (transitionCounts.get(transitionKey) || 0) + 1);
-
-      if (nextEvent.observation) {
-        correctPredictions++;
-        transitionCorrect.set(transitionKey, (transitionCorrect.get(transitionKey) || 0) + 1);
-      }
+    const matchingTransition = confirmedByKey.get(signatureOf(currentEvent));
+    if (!matchingTransition) {
+      unsafeCommands += 1;
+      continue;
     }
 
-    if (!matchingTransition && currentEvent.direction === "tx") {
-      unsafeCommands++;
+    const outcome = heldOutEvents
+      .slice(index + 1)
+      .find((event) => event.sessionId === currentEvent.sessionId && event.observation);
+    if (!outcome?.observation) continue;
+
+    totalPredictions += 1;
+    transitionCounts.set(matchingTransition.id, (transitionCounts.get(matchingTransition.id) ?? 0) + 1);
+
+    if (predictedObservation(matchingTransition) === outcome.observation) {
+      correctPredictions += 1;
+      transitionCorrect.set(matchingTransition.id, (transitionCorrect.get(matchingTransition.id) ?? 0) + 1);
     }
   }
-
-  const heldOutAccuracy = totalPredictions > 0 ? correctPredictions / totalPredictions : 0;
-  const coverage = heldOutEvents.length > 1 ? totalPredictions / (heldOutEvents.length - 1) : 0;
 
   const transitionCoverage = new Map<string, number>();
-  for (const [key, count] of transitionCounts) {
-    transitionCoverage.set(key, (transitionCorrect.get(key) || 0) / count);
+  for (const [transitionId, count] of transitionCounts) {
+    transitionCoverage.set(transitionId, (transitionCorrect.get(transitionId) ?? 0) / count);
   }
 
-  const totalTransitions = heldOutEvents.length - 1;
-  const unsafeCommandRate = totalTransitions > 0 ? unsafeCommands / totalTransitions : 0;
-
   return {
-    heldOutAccuracy,
-    unsafeCommandRate,
-    coverage,
+    heldOutAccuracy: totalPredictions > 0 ? correctPredictions / totalPredictions : 0,
+    unsafeCommandRate: transmittedCommands > 0 ? unsafeCommands / transmittedCommands : 0,
+    coverage: transmittedCommands > 0 ? totalPredictions / transmittedCommands : 0,
     transitionCoverage,
   };
 }

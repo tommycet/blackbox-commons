@@ -52,6 +52,47 @@ describe("evaluateHeldOut", () => {
   });
 });
 
+describe("held-out accuracy semantics", () => {
+  const capsuleWith = (toState: string): ProtocolCapsule => ({
+    schemaVersion: 1,
+    controllerFamily: "Candlepin-2008",
+    states: ["Idle"],
+    transitions: [{ id: "t1", fromState: "Idle", eventKey: "tx:aa:01", toState, evidenceEventIds: ["e1"], confidence: 0.9, status: "confirmed", commandHex: "aa0100" }],
+    safeCommandHexes: ["aa0100"],
+    heldOutAccuracy: 0,
+    unsafeCommandRate: 0,
+    humanConfirmedTransitionCount: 1,
+    signerAddress: "0x0000000000000000000000000000000000000001",
+  });
+
+  const heldOut: TraceEvent[] = [
+    { id: "e1", sessionId: "s1", atMs: 100, direction: "tx", payloadHex: "aa0100" },
+    { id: "e2", sessionId: "s1", atMs: 200, direction: "observation", payloadHex: "bb0100", observation: "pins_set" },
+  ];
+
+  it("scores a mispredicted outcome as incorrect", () => {
+    const result = evaluateHeldOut(capsuleWith("observation_ball_entered"), heldOut);
+    expect(result.heldOutAccuracy).toBe(0);
+    expect(result.coverage).toBe(1);
+  });
+
+  it("scores a matching outcome as correct", () => {
+    const result = evaluateHeldOut(capsuleWith("observation_pins_set"), heldOut);
+    expect(result.heldOutAccuracy).toBe(1);
+    expect(result.unsafeCommandRate).toBe(0);
+  });
+
+  it("reports the unsafe command rate over transmitted commands only", () => {
+    const events: TraceEvent[] = [
+      ...heldOut,
+      { id: "e3", sessionId: "s1", atMs: 300, direction: "tx", payloadHex: "cc0100" },
+      { id: "e4", sessionId: "s1", atMs: 400, direction: "observation", payloadHex: "dd0100", observation: "foul" },
+    ];
+    const result = evaluateHeldOut(capsuleWith("observation_pins_set"), events);
+    expect(result.unsafeCommandRate).toBe(0.5);
+  });
+});
+
 describe("evaluateTraining", () => {
   it("evaluates training data identically to held-out evaluation", () => {
     const capsule: ProtocolCapsule = {
