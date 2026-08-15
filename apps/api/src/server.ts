@@ -1,0 +1,86 @@
+import Fastify, { type FastifyInstance } from "fastify";
+import { capsuleDigest } from "@blackbox/protocol-crypto";
+import { buildPublishableCapsule, applyReview, createReviewHistory, evaluateHeldOut, inferProtocol, interpret, type CandidateTransition, type TraceEvent } from "@blackbox/protocol-core";
+import { ProjectRepository } from "./repositories/project-repository.js";
+import type { StorageAdapter } from "./adapters/storage.js";
+import { FakeStorageAdapter } from "./adapters/storage.fake.js";
+import { explainInference } from "./services/explain-inference.js";
+import type { ComputeAdapter } from "./adapters/compute.js";
+
+export interface ApiDependencies {
+  repository?: ProjectRepository;
+  storage?: StorageAdapter;
+  compute?: ComputeAdapter;
+}
+
+export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
+  const repository = dependencies.repository ?? new ProjectRepository();
+  const storage = dependencies.storage ?? new FakeStorageAdapter("/tmp/blackbox-commons-storage");
+  const app = Fastify({ logger: false });
+
+  const project = (request: { params: { projectId: string } }) => repository.ensure(request.params.projectId);
+
+  app.post("/projects", async (_request, reply) => reply.code(201).send(repository.create()));
+  app.post<{ Params: { projectId: string }; Body: { events: TraceEvent[]; labels?: ProjectRecordLabel[] } }>("/projects/:projectId/traces/import", async (request, reply) => {
+    const current = project(request);
+    current.traces.push(...request.body.events);
+    current.labels.push(...(request.body.labels ?? []));
+    repository.persist(current);
+    return reply.send({ projectId: current.id, imported: request.body.events.length });
+  });
+  app.post<{ Params: { projectId: string } }>("/projects/:projectId/infer", async (request, reply) => {
+    const current = project(request);
+    current.transitions = inferProtocol(current.traces, current.labels.filter((label): label is { eventId: string; observation: NonNullable<TraceEvent["observation"]> } => Boolean(label.observation)));
+    repository.persist(current);
+    return reply.send({ transitions: current.transitions });
+  });
+  app.post<{ Params: { projectId: string }; Body: { transitionId: string; action: "approve" | "reject"; reviewerAddress: string; notes?: string } }>("/projects/:projectId/reviews", async (request, reply) => {
+    const current = project(request);
+    const capsule = current.capsule ?? { schemaVersion: 1 as const, controllerFamily: "Candlepin-2008" as const, states: [], transitions: current.transitions, safeCommandHexes: [], heldOutAccuracy: 0, unsafeCommandRate: 0, humanConfirmedTransitionCount: 0, signerAddress: request.body.reviewerAddress };
+    const result = applyReview(capsule, request.body.transitionId, request.body.action, request.body.reviewerAddress, current.reviewHistory);
+    current.transitions = result.updatedCapsule.transitions;
+    current.reviewHistory = result.reviewHistory;
+    repository.persist(current);
+    return reply.send({ transitionId: request.body.transitionId, status: current.transitions.find((transition) => transition.id === request.body.transitionId)?.status, reviewHistory: current.reviewHistory });
+  });
+  app.post<{ Params: { projectId: string }; Body: { events?: TraceEvent[] } }>("/projects/:projectId/probes", async (request, reply) => reply.send({ projectId: project(request).id, events: request.body.events ?? [] }));
+  app.post<{ Params: { projectId: string }; Body?: { heldOutEvents?: TraceEvent[] } }>("/projects/:projectId/evaluate", async (request, reply) => {
+    const current = project(request);
+    const capsule = current.capsule ?? { schemaVersion: 1 as const, controllerFamily: "Candlepin-2008" as const, states: [], transitions: current.transitions, safeCommandHexes: [], heldOutAccuracy: 0, unsafeCommandRate: 0, humanConfirmedTransitionCount: current.transitions.filter((transition) => transition.status === "confirmed").length, signerAddress: "0x0000000000000000000000000000000000000000" };
+    const metrics = evaluateHeldOut(capsule, request.body?.heldOutEvents ?? current.traces);
+    current.metrics = metrics;
+    repository.persist(current);
+    return reply.send(metrics);
+  });
+  app.post<{ Params: { projectId: string }; Body?: { signerAddress?: string; version?: number } }>("/projects/:projectId/publications", async (request, reply) => {
+    const current = project(request);
+    const metrics = current.metrics ?? { heldOutAccuracy: 0, unsafeCommandRate: 1 };
+    try {
+      const capsule = buildPublishableCapsule({ transitions: current.transitions, metrics, signerAddress: request.body?.signerAddress, states: [] });
+      const serialized = JSON.stringify(capsule);
+      const bytes = new TextEncoder().encode(serialized);
+      const digest = capsuleDigest(serialized);
+      const storageRoot = await storage.upload({ bytes, digest: await import("node:crypto").then(({ createHash }) => createHash("sha256").update(bytes).digest("hex")) });
+      current.capsule = capsule;
+      current.publication = { storageRoot, digest, version: request.body?.version ?? 1 };
+      repository.persist(current);
+      return reply.code(201).send({ status: "prepared", capsule, storageRoot, digest, version: current.publication.version });
+    } catch (error) {
+      return reply.code(409).send({ code: "PROTOCOL_NOT_PUBLISHABLE", message: error instanceof Error ? error.message : "Protocol quality gates are unmet" });
+    }
+  });
+  app.post<{ Params: { projectId: string } }>("/projects/:projectId/explain", async (request, reply) => {
+    const current = project(request);
+    if (!dependencies.compute) return reply.send({ explanations: [], nextProbe: { commands: [] }, source: "deterministic-fallback" });
+    return reply.send(await explainInference(dependencies.compute, current.transitions));
+  });
+  return app;
+}
+
+type ProjectRecordLabel = { eventId: string; observation: NonNullable<TraceEvent["observation"]> };
+
+export async function startServer(port = Number(process.env.PORT ?? 3000)): Promise<FastifyInstance> {
+  const app = buildApp();
+  await app.listen({ port, host: "0.0.0.0" });
+  return app;
+}
