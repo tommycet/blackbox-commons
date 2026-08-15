@@ -1,0 +1,21 @@
+# Blackbox Commons Architecture
+
+Blackbox Commons is a synthetic-only protocol archaeology lab for the `Candlepin-2008` controller family. It never opens a physical serial device, connects to real equipment, or exposes synthetic-controller ground truth.
+
+## Trust Boundaries
+
+1. `packages/controller` emits deterministic opaque trace frames and keeps private state internal.
+2. `packages/protocol-core` normalizes evidence, infers candidate transitions deterministically, requires explicit human confirmation, and enforces publication gates.
+3. `packages/protocol-crypto` canonicalizes, hashes, and encrypts a capsule with AES-256-GCM using a random 96-bit IV.
+4. `apps/api` sends only encrypted bytes to 0G Storage. The caller retains the AES recovery key as JWK; it is never persisted on chain or in the project record.
+5. 0G Compute receives transition metadata and evidence counts only. It cannot confirm transitions or introduce probe commands; malformed responses fall back deterministically.
+6. `ProtocolCapsuleRegistry` stores only capsule digest/hash, encrypted Storage root, version, metrics, publisher, and timestamp on 0G Chain.
+
+## Publication Gates
+
+- Held-out accuracy: at least `0.80`.
+- Unsafe-command rate: exactly `0`.
+- Human-confirmed transition IDs: at least `4` distinct IDs.
+- Safe command set: derived solely from confirmed transitions.
+
+The browser workspace is a technician bench, not a generic agent interface: trace evidence, transition review, safe probe state, and publication quality gates remain in one task flow.
