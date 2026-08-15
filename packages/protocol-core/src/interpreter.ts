@@ -1,4 +1,4 @@
-import type { TraceEvent, CandidateTransition, ProtocolCapsule, TransitionStatus } from "./schema.js";
+import type { TraceEvent, CandidateTransition, ProtocolCapsule, TransitionStatus, Observation } from "./schema.js";
 import { inferProtocol } from "./infer.js";
 
 export interface InterpretationResult {
@@ -20,10 +20,12 @@ export function interpret(
 
   const transitionByCommand = new Map<string, CandidateTransition>();
   for (const t of confirmedTransitions) {
-    transitionByCommand.set(t.commandHex, t);
+    if (t.commandHex) {
+      transitionByCommand.set(t.commandHex, t);
+    }
   }
   for (const t of proposedTransitions) {
-    if (!transitionByCommand.has(t.commandHex)) {
+    if (t.commandHex && !transitionByCommand.has(t.commandHex)) {
       transitionByCommand.set(t.commandHex, t);
     }
   }
@@ -40,11 +42,11 @@ export function interpret(
       const key = `${opcode}${length}`;
       
       matchingTransition = Array.from(transitionByCommand.values()).find(
-        (t) => t.commandHex.startsWith(key),
+        (t) => t.commandHex && t.commandHex.startsWith(key),
       );
     }
 
-    if (matchingTransition) {
+    if (matchingTransition && matchingTransition.commandHex) {
       predictedStateByEvent.set(nextEvent.id, `state_${matchingTransition.id}`);
       eligibleCommands.add(matchingTransition.commandHex);
     } else {
@@ -84,7 +86,7 @@ export function createProtocolCapsule(
   };
 
   const confirmedCommands = new Set(
-    transitions.filter((t) => t.status === "confirmed").map((t) => t.commandHex),
+    transitions.filter((t) => t.status === "confirmed" && t.commandHex).map((t) => t.commandHex!),
   );
   protocolCapsule.safeCommandHexes = Array.from(confirmedCommands);
 

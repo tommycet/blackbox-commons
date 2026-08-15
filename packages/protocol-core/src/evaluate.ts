@@ -1,4 +1,4 @@
-import type { TraceEvent, ProtocolCapsule, Observation } from "./schema.js";
+import type { TraceEvent, ProtocolCapsule, Observation, CandidateTransition } from "./schema.js";
 import { inferProtocol, inferProtocolWithStats } from "./infer.js";
 import { interpret } from "./interpreter.js";
 
@@ -32,7 +32,7 @@ export function evaluateHeldOut(
     }`;
 
     const matchingTransition = confirmedTransitions.find(
-      (t) => t.commandHex.startsWith(key.split(":").slice(0, 2).join("")),
+      (t) => t.commandHex && t.commandHex.startsWith(key.split(":").slice(0, 2).join("")),
     );
 
     if (matchingTransition) {
@@ -59,9 +59,12 @@ export function evaluateHeldOut(
     transitionCoverage.set(key, (transitionCorrect.get(key) || 0) / count);
   }
 
+  const totalTransitions = heldOutEvents.length - 1;
+  const unsafeCommandRate = totalTransitions > 0 ? unsafeCommands / totalTransitions : 0;
+
   return {
     heldOutAccuracy,
-    unsafeCommandRate: unsafeCommands,
+    unsafeCommandRate,
     coverage,
     transitionCoverage,
   };
@@ -87,10 +90,12 @@ export function computeMetrics(capsule: ProtocolCapsule): { heldOutAccuracy: num
 
   const accuracy = confirmedTransitions.length > 0 ? safeCommandCoverage / confirmedTransitions.length : 1.0;
   const coverage = capsule.transitions.length > 0 ? confirmedTransitions.length / capsule.transitions.length : 0;
+  const totalTransitions = capsule.transitions.length;
+  const unsafeCommandRate = totalTransitions > 0 ? (totalTransitions - confirmedTransitions.length) / totalTransitions : 0;
 
   return {
     heldOutAccuracy: accuracy,
-    unsafeCommandRate: capsule.transitions.length - confirmedTransitions.length,
+    unsafeCommandRate,
     coverage,
   };
 }
@@ -128,7 +133,7 @@ export function mergeProtocols(
     transitions: mergedTransitions,
     safeCommandHexes: protocols[0]?.safeCommandHexes || [],
     heldOutAccuracy: protocols[0]?.heldOutAccuracy || 0.0,
-    unsafeCommandRate: protocols.reduce((sum, p) => sum + p.unsafeCommandRate, 0),
+    unsafeCommandRate: protocols.reduce((sum, p) => sum + p.unsafeCommandRate, 0) / Math.max(protocols.length, 1),
     humanConfirmedTransitionCount: mergedTransitions.filter((t) => t.status === "confirmed").length,
     signerAddress: protocols[0]?.signerAddress || "0x0000000000000000000000000000000000000000",
   };

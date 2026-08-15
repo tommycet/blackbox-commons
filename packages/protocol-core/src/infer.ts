@@ -23,7 +23,7 @@ export function inferProtocol(
   const mergedTree = mergePrefixTreeNodes(prefixTree);
 
   const transitions: CandidateTransition[] = [];
-  const transitionMap = new Map<string, { count: number; total: number; status: TransitionStatus }>();
+  const transitionMap = new Map<string, { count: number; total: number; eventIds: string[]; fromState: string; toState: string }>();
 
   for (const path of labeledPaths) {
     for (let i = 0; i < path.path.length - 1; i++) {
@@ -31,11 +31,15 @@ export function inferProtocol(
       const nextSig = path.path[i + 1];
 
       const key = `${currentSig.direction}:${currentSig.opcode}:${currentSig.length}`;
+      const fromState = `state_${path.eventId}`;
+      const toState = `state_${path.eventId}_next`;
+      
       if (!transitionMap.has(key)) {
-        transitionMap.set(key, { count: 0, total: 0, status: "proposed" });
+        transitionMap.set(key, { count: 0, total: 0, eventIds: [], fromState, toState });
       }
       const entry = transitionMap.get(key)!;
       entry.total++;
+      entry.eventIds.push(path.eventId);
 
       if (nextSig.nearestObservation === path.label) {
         entry.count++;
@@ -50,7 +54,12 @@ export function inferProtocol(
     if (confidence >= 0.5) {
       transitions.push({
         id: `t_${key}`,
-        status: entry.count > 0 ? "proposed" : "uncertain",
+        fromState: entry.fromState,
+        eventKey: key,
+        toState: entry.toState,
+        evidenceEventIds: entry.eventIds,
+        confidence,
+        status: "proposed",
         commandHex: `${opcode.padStart(2, "0")}${length.padStart(2, "0")}${direction === "rx" ? "01" : direction === "tx" ? "02" : "03"}`,
       });
     }
@@ -61,7 +70,7 @@ export function inferProtocol(
 
 export function inferProtocolWithStats(
   events: TraceEvent[],
-  labels: Array<{ eventId: string; Observation: Observation }>,
+  labels: Array<{ eventId: string; observation: Observation }>,
 ): InferredProtocol {
   const transitions = inferProtocol(events, labels);
 
@@ -81,7 +90,7 @@ export function inferProtocolWithStats(
 
       const key = `${currentSig.direction}:${currentSig.opcode}:${currentSig.length}`;
       const found = transitions.find(
-        (t) => t.commandHex.startsWith(key.split(":").slice(0, 2).join("")),
+        (t) => t.commandHex && t.commandHex.startsWith(key.split(":").slice(0, 2).join("")),
       );
       if (!found && nextSig.nearestObservation === path.label) {
         matched = false;

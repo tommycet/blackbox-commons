@@ -21,8 +21,13 @@ export type TraceEvent = z.infer<typeof traceEventSchema>;
 
 export const candidateTransitionSchema = z.object({
   id: z.string(),
+  fromState: z.string(),
+  eventKey: z.string(),
+  toState: z.string(),
+  evidenceEventIds: z.array(z.string()),
+  confidence: z.number().min(0).max(1),
   status: transitionStatusSchema,
-  commandHex: z.string(),
+  commandHex: z.string().optional(),
 });
 export type CandidateTransition = z.infer<typeof candidateTransitionSchema>;
 

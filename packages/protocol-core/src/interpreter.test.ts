@@ -11,7 +11,7 @@ describe("interpret", () => {
     ];
 
     const transitions: CandidateTransition[] = [
-      { id: "t1", status: "confirmed", commandHex: "aa01" },
+      { id: "t1", fromState: "Idle", eventKey: "tx:aa:01", toState: "BallInFlight", evidenceEventIds: ["e1"], confidence: 0.8, status: "confirmed", commandHex: "aa01" },
     ];
 
     const result = interpret(transitions, events);
@@ -75,7 +75,7 @@ describe("createProtocolCapsule", () => {
 describe("updateTransitionStatus", () => {
   it("updates transition status by ID", () => {
     const transitions: CandidateTransition[] = [
-      { id: "t1", status: "proposed", commandHex: "aa01" },
+      { id: "t1", fromState: "Idle", eventKey: "tx:aa:01", toState: "Idle", evidenceEventIds: ["e1"], confidence: 0.8, status: "proposed", commandHex: "aa01" },
     ];
 
     const result = updateTransitionStatus(transitions, "t1", "confirmed");
@@ -85,7 +85,7 @@ describe("updateTransitionStatus", () => {
 
   it("returns unchanged when ID not found", () => {
     const transitions: CandidateTransition[] = [
-      { id: "t1", status: "proposed", commandHex: "aa01" },
+      { id: "t1", fromState: "Idle", eventKey: "tx:aa:01", toState: "Idle", evidenceEventIds: ["e1"], confidence: 0.8, status: "proposed", commandHex: "aa01" },
     ];
 
     const result = updateTransitionStatus(transitions, "t99", "confirmed");
