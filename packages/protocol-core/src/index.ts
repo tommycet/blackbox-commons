@@ -38,3 +38,18 @@ export {
   mergeProtocols,
   type EvaluationResult,
 } from "./evaluate.js";
+
+export {
+  applyReview,
+  buildPublishableCapsule,
+  createReviewHistory,
+  getReviewHistory,
+  type ReviewAction,
+  type ReviewHistory,
+  type PublishInput,
+} from "./review.js";
+
+export {
+  buildCapsuleFromReview,
+  type PublishableCapsule,
+} from "./publish.js";
