@@ -30,15 +30,21 @@ export function encodeFrame(opcode: Opcode, payload: number[] = []): Frame {
 export function encodeTraceEvent(event: TraceEvent): Frame {
   const directionValue = ["rx", "tx", "observation"].indexOf(event.direction);
   const payload = [
-    (event.timestamp >> 24) & 0xff,
-    (event.timestamp >> 16) & 0xff,
-    (event.timestamp >> 8) & 0xff,
-    event.timestamp & 0xff,
+    (event.atMs >> 24) & 0xff,
+    (event.atMs >> 16) & 0xff,
+    (event.atMs >> 8) & 0xff,
+    event.atMs & 0xff,
     directionValue,
-    event.label.length & 0xff,
   ];
-  for (let i = 0; i < event.label.length; i++) {
-    payload.push(event.label.charCodeAt(i));
+
+  if (event.payloadHex) {
+    const hexBytes = event.payloadHex.match(/.{1,2}/g);
+    if (hexBytes) {
+      for (const hex of hexBytes) {
+        payload.push(parseInt(hex, 16));
+      }
+    }
   }
+
   return encodeFrame("IDLE", payload);
 }

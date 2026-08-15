@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect } from "vitest";
 import { protocolCapsuleSchema, traceEventSchema } from "./schema.js";
 
 describe("protocolCapsuleSchema", () => {
@@ -53,9 +53,10 @@ describe("protocolCapsuleSchema", () => {
   it("rejects a trace event with invalid direction", () => {
     expect(() =>
       traceEventSchema.parse({
-        timestamp: 1,
+        id: "event-1",
+        sessionId: "session-1",
+        atMs: 1,
         direction: "sideways",
-        label: "boot",
       }),
     ).toThrow();
   });

@@ -6,10 +6,16 @@ export type Direction = z.infer<typeof directionSchema>;
 export const transitionStatusSchema = z.enum(["proposed", "confirmed", "rejected", "uncertain"]);
 export type TransitionStatus = z.infer<typeof transitionStatusSchema>;
 
+export const observationSchema = z.enum(["ball_entered", "pins_set", "cycle_complete", "foul"]);
+export type Observation = z.infer<typeof observationSchema>;
+
 export const traceEventSchema = z.object({
-  timestamp: z.number(),
+  id: z.string(),
+  sessionId: z.string(),
+  atMs: z.number(),
   direction: directionSchema,
-  label: z.string(),
+  payloadHex: z.string().optional(),
+  observation: observationSchema.optional(),
 });
 export type TraceEvent = z.infer<typeof traceEventSchema>;
 

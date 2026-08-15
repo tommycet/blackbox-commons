@@ -1,8 +1,8 @@
+import { encodeFrame } from "./codec.js";
 import type { Frame } from "./codec.js";
-import type { TraceEvent } from "@blackbox/protocol-core";
+import type { Observation, TraceEvent } from "@blackbox/protocol-core";
 
 export type State = "Idle" | "BallInFlight" | "AwaitingPinset" | "PinsetCycling" | "ScoreReady" | "Fault";
-
 export type Scenario = "strike" | "spare" | "foul" | "droppedPacket" | "faultRecovery";
 
 export interface ScenarioResult {
@@ -10,193 +10,62 @@ export interface ScenarioResult {
   events: TraceEvent[];
 }
 
+const opcodeByStep = {
+  reset: "RESET",
+  ball: "BALL_IN_FLIGHT",
+  pinset: "AWAITING_PINSET",
+  cycle: "PINSET_CYCLING",
+  score: "SCORE_READY",
+  fault: "FAULT",
+} as const;
+
+type Step = keyof typeof opcodeByStep;
+
 export class SyntheticController {
   private state: State = "Idle";
-  private seed: number;
-  private hiddenState: { internalCounter: number; lastFrame: Frame | null } = {
-    internalCounter: 0,
-    lastFrame: null,
-  };
+  private readonly sessionId: string;
+  private hiddenState: { probeCount: number; lastFrame: Frame | null } = { probeCount: 0, lastFrame: null };
 
-  constructor(seed: number = 42) {
-    this.seed = seed;
+  constructor(seed = 42) {
+    this.sessionId = `session_${seed.toString(16).padStart(8, "0")}`;
   }
 
   runScenario(name: Scenario): TraceEvent[] {
-    const events: TraceEvent[] = [];
+    const steps: Record<Scenario, Array<[Step, "rx" | "tx" | "observation", Observation?]>> = {
+      strike: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["pinset", "tx", "pins_set"], ["cycle", "tx"], ["score", "observation", "cycle_complete"]],
+      spare: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["pinset", "tx", "pins_set"], ["cycle", "tx"], ["ball", "rx"], ["score", "observation", "cycle_complete"]],
+      foul: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["fault", "observation", "foul"]],
+      droppedPacket: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["pinset", "tx", "pins_set"], ["cycle", "tx"], ["score", "observation", "cycle_complete"]],
+      faultRecovery: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["fault", "observation", "foul"], ["reset", "tx"], ["ball", "rx"], ["score", "observation", "cycle_complete"]],
+    };
 
-    switch (name) {
-      case "strike":
-        events.push(...this.runStrikeScenario());
-        break;
-      case "spare":
-        events.push(...this.runSpareScenario());
-        break;
-      case "foul":
-        events.push(...this.runFoulScenario());
-        break;
-      case "droppedPacket":
-        events.push(...this.runDroppedPacketScenario());
-        break;
-      case "faultRecovery":
-        events.push(...this.runFaultRecoveryScenario());
-        break;
-      default:
-        throw new Error(`Unknown scenario: ${name}`);
-    }
-
-    return events;
+    return steps[name].map(([step, direction, observation], index) => this.event(index, step, direction, observation));
   }
 
   runProbe(events: TraceEvent[]): TraceEvent[] {
-    const results: TraceEvent[] = [];
-    for (const event of events) {
-      const processed = this.processEvent(event);
-      if (processed) {
-        results.push(processed);
-      }
-    }
-    return results;
-  }
-
-  private processEvent(event: TraceEvent): TraceEvent | null {
-    this.hiddenState.internalCounter++;
-    return {
-      timestamp: event.timestamp + 1,
-      direction: "observation",
-      label: "cycle_complete",
-    };
-  }
-
-  private runStrikeScenario(): TraceEvent[] {
-    const events: TraceEvent[] = [];
-    let timestamp = 0;
-
-    this.state = "Idle";
-    events.push({ timestamp: timestamp++, direction: "tx", label: "controller_reset" });
-
-    this.state = "BallInFlight";
-    events.push({ timestamp: timestamp++, direction: "rx", label: "ball_detected" });
-
-    this.state = "AwaitingPinset";
-    events.push({ timestamp: timestamp++, direction: "tx", label: "pinset_ready" });
-
-    this.state = "PinsetCycling";
-    events.push({ timestamp: timestamp++, direction: "tx", label: "pinset_cycling" });
-
-    this.state = "ScoreReady";
-    events.push({ timestamp: timestamp++, direction: "observation", label: "strike_called" });
-
-    this.state = "Idle";
-    events.push({ timestamp: timestamp++, direction: "observation", label: "cycle_complete" });
-
-    return events;
-  }
-
-  private runSpareScenario(): TraceEvent[] {
-    const events: TraceEvent[] = [];
-    let timestamp = 0;
-
-    this.state = "Idle";
-    events.push({ timestamp: timestamp++, direction: "tx", label: "controller_reset" });
-
-    this.state = "BallInFlight";
-    events.push({ timestamp: timestamp++, direction: "rx", label: "ball_detected_first" });
-
-    this.state = "AwaitingPinset";
-    events.push({ timestamp: timestamp++, direction: "tx", label: "pinset_ready_first" });
-
-    this.state = "PinsetCycling";
-    events.push({ timestamp: timestamp++, direction: "tx", label: "pinset_cycling_first" });
-
-    this.state = "BallInFlight";
-    events.push({ timestamp: timestamp++, direction: "rx", label: "ball_detected_second" });
-
-    this.state = "ScoreReady";
-    events.push({ timestamp: timestamp++, direction: "observation", label: "spare_called" });
-
-    this.state = "Idle";
-    events.push({ timestamp: timestamp++, direction: "observation", label: "cycle_complete" });
-
-    return events;
-  }
-
-  private runFoulScenario(): TraceEvent[] {
-    const events: TraceEvent[] = [];
-    let timestamp = 0;
-
-    this.state = "Idle";
-    events.push({ timestamp: timestamp++, direction: "tx", label: "controller_reset" });
-
-    this.state = "BallInFlight";
-    events.push({ timestamp: timestamp++, direction: "rx", label: "ball_detected" });
-
-    this.state = "Fault";
-    events.push({ timestamp: timestamp++, direction: "observation", label: "foul_detected" });
-
-    this.state = "Idle";
-    events.push({ timestamp: timestamp++, direction: "observation", label: "cycle_complete" });
-
-    return events;
-  }
-
-  private runDroppedPacketScenario(): TraceEvent[] {
-    const events: TraceEvent[] = [];
-    let timestamp = 0;
-
-    this.state = "Idle";
-    events.push({ timestamp: timestamp++, direction: "tx", label: "controller_reset" });
-
-    this.state = "BallInFlight";
-    events.push({ timestamp: timestamp++, direction: "rx", label: "ball_detected" });
-
-    this.state = "AwaitingPinset";
-    events.push({ timestamp: timestamp++, direction: "tx", label: "pinset_ready" });
-
-    this.state = "PinsetCycling";
-    events.push({ timestamp: timestamp++, direction: "tx", label: "pinset_cycling" });
-
-    this.state = "Idle";
-    events.push({ timestamp: timestamp++, direction: "observation", label: "cycle_complete" });
-
-    return events;
-  }
-
-  private runFaultRecoveryScenario(): TraceEvent[] {
-    const events: TraceEvent[] = [];
-    let timestamp = 0;
-
-    this.state = "Idle";
-    events.push({ timestamp: timestamp++, direction: "tx", label: "controller_reset" });
-
-    this.state = "BallInFlight";
-    events.push({ timestamp: timestamp++, direction: "rx", label: "ball_detected" });
-
-    this.state = "Fault";
-    events.push({ timestamp: timestamp++, direction: "observation", label: "sensor_fault" });
-
-    this.state = "Idle";
-    events.push({ timestamp: timestamp++, direction: "tx", label: "fault_clear" });
-
-    this.state = "BallInFlight";
-    events.push({ timestamp: timestamp++, direction: "rx", label: "ball_detected_retry" });
-
-    this.state = "ScoreReady";
-    events.push({ timestamp: timestamp++, direction: "observation", label: "retry_success" });
-
-    this.state = "Idle";
-    events.push({ timestamp: timestamp++, direction: "observation", label: "cycle_complete" });
-
-    return events;
+    return events.map((event, index) => {
+      this.hiddenState.probeCount += 1;
+      return this.event(event.atMs + index + 1, "score", "observation", "cycle_complete");
+    });
   }
 
   getScenarioFixtures(): Record<Scenario, ScenarioResult> {
+    return Object.fromEntries(
+      (["strike", "spare", "foul", "droppedPacket", "faultRecovery"] as Scenario[]).map((scenario) => [scenario, { scenario, events: this.runScenario(scenario) }]),
+    ) as Record<Scenario, ScenarioResult>;
+  }
+
+  private event(atMs: number, step: Step, direction: TraceEvent["direction"], observation?: Observation): TraceEvent {
+    this.state = step === "ball" ? "BallInFlight" : step === "pinset" ? "AwaitingPinset" : step === "cycle" ? "PinsetCycling" : step === "score" ? "ScoreReady" : step === "fault" ? "Fault" : "Idle";
+    const frame = encodeFrame(opcodeByStep[step], [atMs & 0xff, observation ? observation.length : 0]);
+    this.hiddenState.lastFrame = frame;
     return {
-      strike: { scenario: "strike", events: this.runScenario("strike") },
-      spare: { scenario: "spare", events: this.runScenario("spare") },
-      foul: { scenario: "foul", events: this.runScenario("foul") },
-      droppedPacket: { scenario: "droppedPacket", events: this.runScenario("droppedPacket") },
-      faultRecovery: { scenario: "faultRecovery", events: this.runScenario("faultRecovery") },
+      id: `${this.sessionId}_e${atMs.toString().padStart(3, "0")}`,
+      sessionId: this.sessionId,
+      atMs,
+      direction,
+      payloadHex: `${frame.opcode.length.toString(16).padStart(2, "0")}${frame.payloadLength.toString(16).padStart(2, "0")}${frame.payload.map((byte) => byte.toString(16).padStart(2, "0")).join("")}${frame.checksum.toString(16).padStart(2, "0")}`,
+      ...(observation ? { observation } : {}),
     };
   }
 }
