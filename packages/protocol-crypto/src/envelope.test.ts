@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decryptCapsule, encryptCapsule, generateCapsuleKey } from "./envelope.js";
+import { decryptCapsule, encryptCapsule, exportCapsuleKey, generateCapsuleKey, importCapsuleKey } from "./envelope.js";
 import { capsuleDigest } from "./digest.js";
 
 describe("capsule envelope", () => {
@@ -13,5 +13,12 @@ describe("capsule envelope", () => {
 
   it("hashes canonical JSON deterministically", () => {
     expect(capsuleDigest('{"b":2,"a":1}')).toBe(capsuleDigest('{"a":1,"b":2}'));
+  });
+
+  it("round-trips an exported client recovery key", async () => {
+    const key = await generateCapsuleKey();
+    const imported = await importCapsuleKey(await exportCapsuleKey(key));
+    const envelope = await encryptCapsule('{"capsule":true}', imported);
+    await expect(decryptCapsule(envelope, key)).resolves.toBe('{"capsule":true}');
   });
 });

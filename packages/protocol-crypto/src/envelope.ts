@@ -55,3 +55,11 @@ export async function decryptCapsule(envelope: EncryptedCapsule, key: CryptoKey)
 export async function generateCapsuleKey(): Promise<CryptoKey> {
   return webcrypto.subtle.generateKey({ name: ALGORITHM, length: 256 }, true, ["encrypt", "decrypt"]);
 }
+
+export async function exportCapsuleKey(key: CryptoKey): Promise<JsonWebKey> {
+  return webcrypto.subtle.exportKey("jwk", key);
+}
+
+export async function importCapsuleKey(key: JsonWebKey): Promise<CryptoKey> {
+  return webcrypto.subtle.importKey("jwk", key, { name: ALGORITHM, length: 256 }, true, ["encrypt", "decrypt"]);
+}
