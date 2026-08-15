@@ -3,13 +3,18 @@
   "version": "1.0.0",
   "private": true,
   "description": "Blackbox Commons — protocol contracts and tooling for the Candlepin-2008 controller family",
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
     "test": "pnpm -r test",
     "build": "pnpm --filter @blackbox/web build",
     "lint": "pnpm exec tsc --noEmit -p packages/protocol-core/tsconfig.json && pnpm exec tsc --noEmit -p packages/controller/tsconfig.json && pnpm exec tsc --noEmit -p packages/protocol-crypto/tsconfig.json && pnpm exec tsc --noEmit -p apps/api/tsconfig.json && pnpm exec tsc --noEmit -p apps/web/tsconfig.json",
     "generate:fixtures": "tsx scripts/generate-fixtures.ts",
     "verify:capsule": "tsx scripts/verify-capsule.ts --fixture fixtures/published-capsule.json",
-    "test:scripts": "vitest run scripts/verify-capsule.test.ts",
+    "verify:live-capsule": "node --env-file-if-exists=.env --import tsx scripts/verify-live-capsule.ts",
+    "test:scripts": "vitest run scripts/*.test.ts",
+    "preflight:production": "node --env-file-if-exists=.env --import tsx scripts/production-preflight.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

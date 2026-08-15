@@ -12,6 +12,9 @@ it("reloads persisted projects from SQLite", async () => {
     const project = first.create();
     project.transitions = [{ id: "t1", fromState: "Idle", eventKey: "tx:1", toState: "Ready", evidenceEventIds: ["e1"], confidence: 0.9, status: "proposed" }];
     first.persist(project);
-    expect(new ProjectRepository(database).get(project.id)?.transitions).toHaveLength(1);
+    first.close();
+    const second = new ProjectRepository(database);
+    expect(second.get(project.id)?.transitions).toHaveLength(1);
+    second.close();
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

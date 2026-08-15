@@ -1,11 +1,14 @@
 import Fastify, { type FastifyInstance } from "fastify";
+import cors from "@fastify/cors";
 import { capsuleDigest } from "@blackbox/protocol-crypto";
 import { createHash } from "node:crypto";
-import { buildPublishableCapsule, applyReview, createReviewHistory, evaluateHeldOut, inferProtocol, interpret, type CandidateTransition, type TraceEvent } from "@blackbox/protocol-core";
+import { buildPublishableCapsule, applyReview, createReviewHistory, challengeCapsule, evaluateHeldOut, inferProtocol, interpret, CHALLENGE_KINDS, type CandidateTransition, type ChallengeKind, type TraceEvent } from "@blackbox/protocol-core";
+import { getHeldOutFixtures, getTrainingFixtures } from "@blackbox/controller";
 import { ProjectRepository } from "./repositories/project-repository.js";
 import type { StorageAdapter } from "./adapters/storage.js";
 import { FakeStorageAdapter } from "./adapters/storage.fake.js";
 import { explainInference } from "./services/explain-inference.js";
+import { attestComputeExplanation } from "./services/compute-attestation.js";
 import type { ComputeAdapter } from "./adapters/compute.js";
 import type { RegistryAdapter } from "./adapters/registry.js";
 import { createZeroGStorageClient, ZeroGStorageAdapter } from "./adapters/storage.js";
@@ -13,23 +16,32 @@ import { chainscanUrl, ZeroGRegistryAdapter } from "./adapters/registry.js";
 import { ZeroGComputeAdapter } from "./adapters/compute.js";
 import { JsonRpcProvider, Wallet } from "ethers";
 import { z } from "zod";
+import { readProductionConfiguration, readZeroGNetwork, verifyFundedSigner, verifyProductionRegistry } from "./production.js";
 
 export interface ApiDependencies {
   repository?: ProjectRepository;
   storage?: StorageAdapter;
   compute?: ComputeAdapter;
   registry?: RegistryAdapter;
+  corsOrigin?: string;
 }
 
 export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
   const repository = dependencies.repository ?? new ProjectRepository();
   const storage = dependencies.storage ?? new FakeStorageAdapter("/tmp/blackbox-commons-storage");
-  const registry = dependencies.registry ?? configuredRegistry(process.env.PROTOCOL_CAPSULE_REGISTRY_ADDRESS);
+  const registry = dependencies.registry ?? configuredRegistry(process.env.PROTOCOL_CAPSULE_REGISTRY_ADDRESS, readZeroGNetwork(process.env));
   const app = Fastify({ logger: false });
+  app.register(cors, dependencies.corsOrigin ? { origin: (origin, callback) => callback(null, origin === dependencies.corsOrigin) } : { origin: false });
+  app.addHook("onClose", () => repository.close());
 
   const project = (request: { params: { projectId: string } }) => repository.ensure(request.params.projectId);
 
   app.get("/health", async () => ({ status: "ok" }));
+  app.get("/controller/fixtures", async () => ({
+    controllerFamily: "Candlepin-2008" as const,
+    training: (getTrainingFixtures().training_sessions as Array<{ scenario: string; events: TraceEvent[] }>).map(({ scenario, events }) => ({ scenario, events })),
+    heldOut: (getHeldOutFixtures().held_out_sessions as Array<{ scenario: string; events: TraceEvent[] }>).map(({ scenario, events }) => ({ scenario, events })),
+  }));
   app.post("/projects", async (_request, reply) => reply.code(201).send(repository.create()));
   app.post<{ Params: { projectId: string }; Body: { events: TraceEvent[]; labels?: ProjectRecordLabel[] } }>("/projects/:projectId/traces/import", async (request, reply) => {
     const current = project(request);
@@ -70,6 +82,23 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
     repository.persist(current);
     return reply.send(metrics);
   });
+  app.post<{ Params: { projectId: string }; Body?: { kind?: string; heldOutEvents?: TraceEvent[] } }>("/projects/:projectId/challenges", async (request, reply) => {
+    const current = project(request);
+    const kind = request.body?.kind;
+    if (!kind || !(CHALLENGE_KINDS as readonly string[]).includes(kind)) {
+      return reply.code(400).send({ code: "UNKNOWN_CHALLENGE", message: `Challenge kind must be one of ${CHALLENGE_KINDS.join(", ")}`, supported: CHALLENGE_KINDS });
+    }
+    const confirmed = current.transitions.filter((transition) => transition.status === "confirmed");
+    if (confirmed.length === 0) {
+      return reply.code(409).send({ code: "NO_CONFIRMED_TRANSITIONS", message: "Confirm at least one transition before challenging the protocol" });
+    }
+    const heldOutEvents = request.body?.heldOutEvents ?? current.traces;
+    if (heldOutEvents.length === 0) {
+      return reply.code(409).send({ code: "NO_HELD_OUT_EVIDENCE", message: "Import held-out evidence before challenging the protocol" });
+    }
+    const capsule = { schemaVersion: 1 as const, controllerFamily: "Candlepin-2008" as const, states: [], transitions: current.transitions, safeCommandHexes: confirmed.flatMap((transition) => transition.commandHex ? [transition.commandHex] : []), heldOutAccuracy: current.metrics?.heldOutAccuracy ?? 0, unsafeCommandRate: current.metrics?.unsafeCommandRate ?? 0, humanConfirmedTransitionCount: confirmed.length, signerAddress: "0x0000000000000000000000000000000000000000" };
+    return reply.send(challengeCapsule(capsule, heldOutEvents, kind as ChallengeKind));
+  });
   app.post<{ Params: { projectId: string }; Body?: { signerAddress?: string } }>("/projects/:projectId/publications/prepare", async (request, reply) => {
     const current = project(request);
     const metrics = current.metrics ?? { heldOutAccuracy: 0, unsafeCommandRate: 1 };
@@ -77,6 +106,8 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
       const capsule = buildPublishableCapsule({ transitions: current.transitions, metrics, signerAddress: request.body?.signerAddress, states: [] });
       const serialized = JSON.stringify(capsule);
       const digest = capsuleDigest(serialized);
+      current.capsule = capsule;
+      repository.persist(current);
       return reply.send({ capsule, digest });
     } catch (error) {
       return reply.code(409).send({ code: "PROTOCOL_NOT_PUBLISHABLE", message: error instanceof Error ? error.message : "Protocol quality gates are unmet" });
@@ -85,9 +116,12 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
   app.post<{ Params: { projectId: string }; Body: { capsule: ReturnType<typeof JSON.parse>; envelope: unknown; signerAddress?: string; version?: number } }>("/projects/:projectId/publications", async (request, reply) => {
     const current = project(request);
     try {
+      if (!current.capsule) throw new Error("Prepare the project capsule before encrypted publication");
       const capsule = buildPublishableCapsule(request.body.capsule);
       const serialized = JSON.stringify(capsule);
       const digest = capsuleDigest(serialized);
+      const preparedDigest = capsuleDigest(JSON.stringify(current.capsule));
+      if (digest !== preparedDigest) throw new Error("Submitted capsule does not match the prepared project capsule");
       const envelope = z.object({ iv: z.string().min(1), ciphertext: z.string().min(1), tag: z.string().min(1), digest: z.string().regex(/^[0-9a-f]{64}$/i) }).parse(request.body.envelope);
       if (envelope.digest !== digest) throw new Error("Encrypted envelope digest does not match the prepared capsule");
       const bytes = new TextEncoder().encode(JSON.stringify(envelope));
@@ -102,13 +136,38 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
       return reply.code(409).send({ code: "PROTOCOL_NOT_PUBLISHABLE", message: error instanceof Error ? error.message : "Protocol quality gates are unmet" });
     }
   });
+  app.get<{ Params: { projectId: string } }>("/projects/:projectId/publications/envelope", async (request, reply) => {
+    const current = project(request);
+    if (!current.publication) return reply.code(409).send({ code: "PUBLICATION_NOT_PREPARED", message: "No encrypted capsule has been stored for this project" });
+    if (!storage.download) {
+      return reply.code(501).send({ code: "STORAGE_RETRIEVAL_UNSUPPORTED", message: "The configured storage adapter cannot retrieve objects" });
+    }
+    try {
+      const bytes = await storage.download(current.publication.storageRoot);
+      const retrievedDigest = createHash("sha256").update(bytes).digest("hex");
+      const envelope = JSON.parse(new TextDecoder().decode(bytes)) as { iv: string; ciphertext: string; tag: string; digest: string };
+      if (envelope.digest !== current.publication.digest) {
+        return reply.code(409).send({ code: "ENVELOPE_DIGEST_MISMATCH", message: "Retrieved envelope does not match the published capsule digest" });
+      }
+      return reply.send({ envelope, storageRoot: current.publication.storageRoot, capsuleDigest: current.publication.digest, retrievedBytesDigest: retrievedDigest, version: current.publication.version });
+    } catch (error) {
+      return reply.code(502).send({ code: "STORAGE_RETRIEVAL_FAILED", message: error instanceof Error ? error.message : "0G Storage retrieval failed" });
+    }
+  });
   app.post<{ Params: { projectId: string }; Body: { txHash: string } }>("/projects/:projectId/publications/receipt", async (request, reply) => {
     const current = project(request);
     if (!current.publication) return reply.code(409).send({ code: "PUBLICATION_NOT_PREPARED", message: "Prepare an encrypted capsule before recording a receipt" });
     const txHash = z.string().regex(/^0x[0-9a-fA-F]{64}$/).parse(request.body.txHash);
     current.publication = { ...current.publication, txHash };
     repository.persist(current);
-    return reply.send({ ...current.publication, explorerUrl: chainscanUrl(txHash) });
+    return reply.send({ ...current.publication, explorerUrl: chainscanUrl(txHash, readZeroGNetwork(process.env).explorerUrl) });
+  });
+  app.post<{ Params: { projectId: string } }>("/projects/:projectId/compute-attestation", async (request, reply) => {
+    const current = project(request);
+    if (current.transitions.length === 0) {
+      return reply.code(409).send({ code: "NO_TRANSITIONS", message: "Infer candidate transitions before requesting a Compute attestation" });
+    }
+    return reply.send(await attestComputeExplanation(dependencies.compute, current.transitions, process.env.ZERO_G_COMPUTE_MODEL));
   });
   app.post<{ Params: { projectId: string } }>("/projects/:projectId/explain", async (request, reply) => {
     const current = project(request);
@@ -120,13 +179,23 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
 
 type ProjectRecordLabel = { eventId: string; observation: NonNullable<TraceEvent["observation"]> };
 
-function configuredRegistry(address?: string): RegistryAdapter | undefined {
+function configuredRegistry(address?: string, network = readZeroGNetwork(process.env)): RegistryAdapter | undefined {
   if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) return undefined;
-  return new ZeroGRegistryAdapter(address);
+  return new ZeroGRegistryAdapter(address, network.chainId, network.explorerUrl);
 }
 
 export async function startServer(port = Number(process.env.PORT ?? 3000)): Promise<FastifyInstance> {
-  const app = buildApp(createProductionDependencies(process.env));
+  const configuration = process.env.NODE_ENV === "production" ? readProductionConfiguration(process.env) : undefined;
+  if (configuration) {
+    const provider = new JsonRpcProvider(configuration.evmRpcUrl);
+    try {
+      await verifyProductionRegistry(provider, configuration.registryAddress, configuration.network);
+      await verifyFundedSigner(provider, new Wallet(configuration.storagePrivateKey).address);
+    } finally {
+      provider.destroy();
+    }
+  }
+  const app = buildApp({ ...createProductionDependencies(process.env), corsOrigin: configuration?.webOrigin });
   await app.listen({ port, host: "0.0.0.0" });
   return app;
 }
@@ -135,16 +204,13 @@ export function createProductionDependencies(environment: NodeJS.ProcessEnv): Ap
   if (environment.NODE_ENV !== "production") {
     return environment.BLACKBOX_SQLITE_PATH ? { repository: new ProjectRepository(environment.BLACKBOX_SQLITE_PATH) } : {};
   }
-  const required = ["ZERO_G_STORAGE_INDEXER_URL", "ZERO_G_EVM_RPC_URL", "ZERO_G_STORAGE_PRIVATE_KEY", "PROTOCOL_CAPSULE_REGISTRY_ADDRESS"] as const;
-  for (const name of required) {
-    if (!environment[name]) throw new Error(`Missing required production configuration: ${name}`);
-  }
-  const provider = new JsonRpcProvider(environment.ZERO_G_EVM_RPC_URL);
-  const signer = new Wallet(environment.ZERO_G_STORAGE_PRIVATE_KEY!, provider);
+  const configuration = readProductionConfiguration(environment);
+  const provider = new JsonRpcProvider(configuration.evmRpcUrl);
+  const signer = new Wallet(configuration.storagePrivateKey, provider);
   const dependencies: ApiDependencies = {
     repository: new ProjectRepository(environment.BLACKBOX_SQLITE_PATH ?? "./blackbox-commons.sqlite"),
-    storage: new ZeroGStorageAdapter(createZeroGStorageClient({ indexerUrl: environment.ZERO_G_STORAGE_INDEXER_URL!, blockchainRpc: environment.ZERO_G_EVM_RPC_URL!, signer })),
-    registry: new ZeroGRegistryAdapter(environment.PROTOCOL_CAPSULE_REGISTRY_ADDRESS!),
+    storage: new ZeroGStorageAdapter(createZeroGStorageClient({ indexerUrl: configuration.storageIndexerUrl, blockchainRpc: configuration.evmRpcUrl, signer })),
+    registry: new ZeroGRegistryAdapter(configuration.registryAddress, configuration.network.chainId, configuration.network.explorerUrl),
   };
   if (environment.ZERO_G_COMPUTE_API_KEY && environment.ZERO_G_COMPUTE_MODEL) {
     dependencies.compute = new ZeroGComputeAdapter({ apiKey: environment.ZERO_G_COMPUTE_API_KEY, model: environment.ZERO_G_COMPUTE_MODEL });

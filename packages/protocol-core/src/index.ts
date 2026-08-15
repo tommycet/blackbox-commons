@@ -40,6 +40,15 @@ export {
 } from "./evaluate.js";
 
 export {
+  CHALLENGE_KINDS,
+  CHALLENGE_QUESTIONS,
+  applyChallenge,
+  challengeCapsule,
+  type ChallengeKind,
+  type ChallengeResult,
+} from "./challenge.js";
+
+export {
   applyReview,
   buildPublishableCapsule,
   createReviewHistory,

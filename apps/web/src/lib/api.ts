@@ -1,16 +1,45 @@
+import type { ChallengeKind, ChallengeResult, TraceEvent } from "@blackbox/protocol-core";
+
+export interface ComputeAttestation {
+  source: "0g-compute" | "deterministic-fallback";
+  model?: string;
+  promptDigest: string;
+  responseDigest: string;
+  explanations: string[];
+  suggestedProbes: string[];
+  rejectedProbes: string[];
+  advisoryOnly: true;
+  influencedPublication: false;
+}
+
+export interface ControllerFixtures {
+  controllerFamily: string;
+  training: Array<{ scenario: string; events: TraceEvent[] }>;
+  heldOut: Array<{ scenario: string; events: TraceEvent[] }>;
+}
+
 export type ApiClient = {
+  controllerFixtures(): Promise<ControllerFixtures>;
   createProject(): Promise<{ id: string }>;
   importTrace(projectId: string, events: unknown[]): Promise<void>;
   preparePublication(projectId: string): Promise<{ capsule: unknown; digest: string }>;
-  publishEnvelope(projectId: string, capsule: unknown, envelope: unknown): Promise<{ storageRoot: string; digest: string; transaction?: { chainId: number; to: string; data: string; value?: string } }>;
+  publishEnvelope(projectId: string, capsule: unknown, envelope: unknown): Promise<{ storageRoot: string; digest: string; version: number; transaction?: { chainId: number; to: string; data: string; value?: string } }>;
   recordReceipt(projectId: string, txHash: string): Promise<void>;
   runProbe(projectId: string, commandHex: string): Promise<{ commandHex: string }>;
   infer(projectId: string): Promise<{ transitions: unknown[] }>;
   review(projectId: string, transitionId: string, action: "approve" | "reject"): Promise<{ status: string }>;
   evaluate(projectId: string, heldOutEvents: unknown[]): Promise<{ heldOutAccuracy: number; unsafeCommandRate: number }>;
+  challenge(projectId: string, kind: ChallengeKind, heldOutEvents: unknown[]): Promise<ChallengeResult>;
+  publicationEnvelope(projectId: string): Promise<{ envelope: { iv: string; ciphertext: string; tag: string; digest: string }; storageRoot: string; capsuleDigest: string; version: number }>;
+  computeAttestation(projectId: string): Promise<ComputeAttestation>;
 };
 
 export const api: ApiClient = {
+  async controllerFixtures() {
+    const response = await fetch(`${apiBaseUrl()}/controller/fixtures`);
+    if (!response.ok) throw new Error("Could not load synthetic controller fixtures");
+    return response.json();
+  },
   async createProject() {
     const response = await fetch(`${apiBaseUrl()}/projects`, { method: "POST" });
     if (!response.ok) throw new Error("Could not create project");
@@ -34,6 +63,21 @@ export const api: ApiClient = {
   async review(projectId, transitionId, action) { const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ transitionId, action, reviewerAddress: "0x0000000000000000000000000000000000000001" }) }); if (!response.ok) throw new Error("Could not record review"); return response.json(); },
   async evaluate(projectId, heldOutEvents) { const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/evaluate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ heldOutEvents }) }); if (!response.ok) throw new Error("Could not evaluate protocol"); return response.json(); },
   async runProbe(projectId, commandHex) { const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/probes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ commandHex }) }); if (!response.ok) throw new Error("Command is not confirmed safe"); return response.json(); },
+  async computeAttestation(projectId) {
+    const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/compute-attestation`, { method: "POST" });
+    if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { message?: string }).message ?? "Could not obtain a Compute attestation");
+    return response.json();
+  },
+  async publicationEnvelope(projectId) {
+    const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/publications/envelope`);
+    if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { message?: string }).message ?? "Could not retrieve the stored envelope");
+    return response.json();
+  },
+  async challenge(projectId, kind, heldOutEvents) {
+    const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/challenges`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, heldOutEvents }) });
+    if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { message?: string }).message ?? "Challenge could not run");
+    return response.json();
+  },
   async recordReceipt(projectId, txHash) { const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/publications/receipt`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ txHash }) }); if (!response.ok) throw new Error("Could not persist publication receipt"); },
 };
 

@@ -24,6 +24,18 @@ describe("SyntheticController", () => {
     }
   });
 
+  it("scopes every scenario to its own session with unique event IDs", () => {
+    const controller = new SyntheticController(42);
+    const scenarios = ["strike", "spare", "foul", "droppedPacket", "faultRecovery"] as Scenario[];
+    const events = scenarios.flatMap((scenario) => controller.runScenario(scenario));
+    const sessionIds = new Set(events.map((event) => event.sessionId));
+    expect(sessionIds.size).toBe(scenarios.length);
+    expect(new Set(events.map((event) => event.id)).size).toBe(events.length);
+    for (const scenario of scenarios) {
+      expect(sessionIds.has(controller.sessionIdFor(scenario))).toBe(true);
+    }
+  });
+
   it("exposes three training sessions and two held-out sessions without state IDs", () => {
     expect(getTrainingFixtures().training_sessions).toHaveLength(3);
     expect(getHeldOutFixtures().held_out_sessions).toHaveLength(2);

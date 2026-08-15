@@ -1,39 +1,62 @@
 import { useState } from "react";
-import type { CandidateTransition, TraceEvent } from "@blackbox/protocol-core";
+import type { CandidateTransition, ChallengeKind, ChallengeResult, TraceEvent } from "@blackbox/protocol-core";
 import { Activity, Database, ShieldCheck } from "lucide-react";
 import { TransitionReview } from "../inference/TransitionReview";
 import { TraceTimeline } from "../traces/TraceTimeline";
 import { ProbeRunner } from "../probes/ProbeRunner";
 import { PublicationPanel } from "../publication/PublicationPanel";
-import { api } from "../../lib/api";
-import { encryptCapsuleClient } from "../../lib/crypto";
+import { ProtocolPassport, type ProtocolPassportData } from "../publication/ProtocolPassport";
+import { ChallengeConsole } from "../challenge/ChallengeConsole";
+import { RecoveryPanel, type RecoveryOutcome } from "../recovery/RecoveryPanel";
+import { ComputePanel } from "../compute/ComputePanel";
+import { CustodyPanel } from "../custody/CustodyPanel";
+import { api, type ComputeAttestation } from "../../lib/api";
+import { decryptCapsuleClient, encryptCapsuleClient } from "../../lib/crypto";
+import { combineRecoveryKey, decodeJwkSecret, encodeJwkSecret, splitRecoveryKey, type CustodyShare } from "../../lib/custody";
 import { chainscanUrl, submitInjectedTransaction } from "../../lib/chain";
-
-const outcomes = ["ball_entered", "pins_set", "cycle_complete", "foul"] as const;
-const trace: TraceEvent[] = outcomes.flatMap((observation, index) => [
-  { id: `tx${index + 1}`, sessionId: "demo", atMs: index * 200, direction: "tx" as const, payloadHex: `0${index + 1}0200` },
-  { id: `obs${index + 1}`, sessionId: "demo", atMs: index * 200 + 100, direction: "observation" as const, payloadHex: `f${index + 1}0200`, observation },
-]);
 
 export function ProjectWorkspace() {
   const [transitions, setTransitions] = useState<CandidateTransition[]>([]);
+  const [trace, setTrace] = useState<TraceEvent[]>([]);
+  const [heldOut, setHeldOut] = useState<TraceEvent[]>([]);
   const [projectId, setProjectId] = useState<string>();
   const [metrics, setMetrics] = useState({ heldOutAccuracy: 0, unsafeCommandRate: 0 });
   const [apiStatus, setApiStatus] = useState("Create a synthetic project to begin.");
   const [publicationStatus, setPublicationStatus] = useState<string>();
   const [transaction, setTransaction] = useState<{ chainId: number; to: string; data: string; value?: string }>();
+  const [passport, setPassport] = useState<ProtocolPassportData>();
   const [probeStatus, setProbeStatus] = useState<string>();
+  const [challengeResults, setChallengeResults] = useState<ChallengeResult[]>([]);
+  const [challengePending, setChallengePending] = useState<ChallengeKind>();
+  const [challengeStatus, setChallengeStatus] = useState<string>();
+  const [recovery, setRecovery] = useState<RecoveryOutcome>();
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryStatus, setRecoveryStatus] = useState<string>();
+  const [recoveryKeyDigest, setRecoveryKeyDigest] = useState<string>();
+  const [attestation, setAttestation] = useState<ComputeAttestation>();
+  const [attesting, setAttesting] = useState(false);
+  const [attestStatus, setAttestStatus] = useState<string>();
+  const [custodyShares, setCustodyShares] = useState<CustodyShare[]>([]);
+  const [custodyRestored, setCustodyRestored] = useState<{ holders: number[]; digestMatchesAnchor: boolean }>();
+  const [custodyPending, setCustodyPending] = useState(false);
+  const [custodyStatus, setCustodyStatus] = useState<string>();
+  const custodyThreshold = 2;
   const confirmed = transitions.filter((transition) => transition.status === "confirmed");
   const safe = confirmed.flatMap((transition) => transition.commandHex ? [transition.commandHex] : []);
 
   const startProject = async () => {
     try {
+      const fixtures = await api.controllerFixtures();
+      const trainingEvents = fixtures.training.flatMap((session) => session.events);
+      const heldOutEvents = fixtures.heldOut.flatMap((session) => session.events);
       const project = await api.createProject();
-      await api.importTrace(project.id, trace);
+      await api.importTrace(project.id, trainingEvents);
       const inferred = await api.infer(project.id);
       setProjectId(project.id);
+      setTrace(trainingEvents);
+      setHeldOut(heldOutEvents);
       setTransitions(inferred.transitions as CandidateTransition[]);
-      setApiStatus(`Project ${project.id} imported; ${inferred.transitions.length} candidates inferred.`);
+      setApiStatus(`${fixtures.training.length} synthetic sessions imported; ${inferred.transitions.length} candidates inferred.`);
     } catch { setApiStatus("API unavailable; start the API before creating a project."); }
   };
   const review = async (transition: CandidateTransition, status: "confirmed" | "rejected") => {
@@ -42,7 +65,7 @@ export function ProjectWorkspace() {
       await api.review(projectId, transition.id, status === "confirmed" ? "approve" : "reject");
       const next = transitions.map((item) => item.id === transition.id ? { ...item, status } : item);
       setTransitions(next);
-      if (next.filter((item) => item.status === "confirmed").length === 4) setMetrics(await api.evaluate(projectId, trace));
+      if (next.filter((item) => item.status === "confirmed").length >= 4) setMetrics(await api.evaluate(projectId, heldOut));
     } catch { setApiStatus("Review could not be persisted."); }
   };
   const publish = async () => {
@@ -51,8 +74,11 @@ export function ProjectWorkspace() {
       const prepared = await api.preparePublication(projectId);
       const encrypted = await encryptCapsuleClient(prepared.capsule);
       localStorage.setItem(`blackbox-recovery-key:${prepared.digest}`, JSON.stringify(encrypted.recoveryKeyJwk));
+      setRecoveryKeyDigest(prepared.digest);
+      setRecovery(undefined);
       const result = await api.publishEnvelope(projectId, prepared.capsule, encrypted.envelope);
       setTransaction(result.transaction);
+      if (result.transaction) setPassport({ controllerFamily: "Candlepin-2008", traceEventCount: trace.length, confirmedTransitionCount: confirmed.length, heldOutAccuracy: metrics.heldOutAccuracy, unsafeCommandRate: metrics.unsafeCommandRate, capsuleDigest: result.digest, storageRoot: result.storageRoot, version: result.version, chainId: result.transaction.chainId, registryAddress: result.transaction.to });
       setPublicationStatus(`Encrypted capsule stored at ${result.storageRoot}. Recovery key stays in this browser.`);
     } catch (error) { setPublicationStatus(error instanceof Error ? error.message : "Publication preparation failed"); }
   };
@@ -61,7 +87,8 @@ export function ProjectWorkspace() {
     try {
       const txHash = await submitInjectedTransaction(transaction);
       await api.recordReceipt(projectId, txHash);
-      setPublicationStatus(`Published on 0G mainnet: ${chainscanUrl(txHash)}`);
+      setPassport((current) => current ? { ...current, transactionHash: txHash } : current);
+      setPublicationStatus(`Published on 0G: ${chainscanUrl(txHash, transaction.chainId)}`);
     } catch (error) { setPublicationStatus(error instanceof Error ? error.message : "Wallet publication failed"); }
   };
   const runProbe = async (commandHex: string) => {
@@ -71,5 +98,87 @@ export function ProjectWorkspace() {
       setProbeStatus(`Probe ${commandHex} accepted as a confirmed safe command.`);
     } catch (error) { setProbeStatus(error instanceof Error ? error.message : "Probe rejected"); }
   };
-  return <main className="workspace"><header className="topbar"><div className="brand"><Activity size={19}/><span>Blackbox Commons</span><small>Candlepin-2008</small></div><div className="session"><Database size={16}/><span>{projectId ?? "synthetic session · 42"}</span></div></header><section className="heading"><div><p>Protocol archaeology</p><h1>Review the evidence, then publish the protocol.</h1></div><div className="integrity"><ShieldCheck size={18}/><span>Synthetic-only workspace</span></div></section><div className="api-strip"><span>{apiStatus}</span><button onClick={startProject}>Create project</button></div><section className="workgrid"><div className="trace-panel"><header><span>Signal trace</span><b>{trace.length} events</b></header><TraceTimeline events={trace}/><ProbeRunner safeCommands={safe} onProbe={runProbe} status={probeStatus}/></div><div className="review-panel"><header><span>Inferred transitions</span><b>{confirmed.length} confirmed</b></header><div className="transitions">{transitions.map((transition) => <TransitionReview key={transition.id} transition={transition} onReview={({ status }) => review(transition, status)}/>)}</div><PublicationPanel confirmed={confirmed.length} accuracy={metrics.heldOutAccuracy} unsafeRate={metrics.unsafeCommandRate} onPrepare={publish} onPublish={publishOnChain} canPublish={Boolean(transaction)} status={publicationStatus}/></div></section></main>;
+  const runChallenge = async (kind: ChallengeKind) => {
+    if (!projectId) return setChallengeStatus("Create a project before challenging the protocol.");
+    setChallengePending(kind);
+    setChallengeStatus(undefined);
+    try {
+      const result = await api.challenge(projectId, kind, heldOut);
+      setChallengeResults((current) => [result, ...current.filter((item) => item.kind !== kind)]);
+    } catch (error) {
+      setChallengeStatus(error instanceof Error ? error.message : "Challenge could not run");
+    } finally {
+      setChallengePending(undefined);
+    }
+  };
+  const recover = async () => {
+    if (!projectId) return setRecoveryStatus("Create a project before recovering a capsule.");
+    setRecovering(true);
+    setRecoveryStatus(undefined);
+    setRecovery(undefined);
+    try {
+      const stored = await api.publicationEnvelope(projectId);
+      const rawKey = localStorage.getItem(`blackbox-recovery-key:${stored.capsuleDigest}`);
+      if (!rawKey) throw new Error("No recovery key for this capsule exists in this browser; the plaintext is unrecoverable here by design.");
+      const recovered = await decryptCapsuleClient(stored.envelope, JSON.parse(rawKey) as JsonWebKey, stored.capsuleDigest);
+      const capsule = recovered.capsule as { safeCommandHexes?: string[]; humanConfirmedTransitionCount?: number; heldOutAccuracy?: number };
+      setRecovery({
+        storageRoot: stored.storageRoot,
+        anchoredDigest: stored.capsuleDigest,
+        recomputedDigest: recovered.recomputedDigest,
+        digestMatchesAnchor: recovered.digestMatchesAnchor,
+        safeCommandHexes: capsule.safeCommandHexes ?? [],
+        confirmedTransitionCount: capsule.humanConfirmedTransitionCount ?? 0,
+        heldOutAccuracy: capsule.heldOutAccuracy ?? 0,
+      });
+    } catch (error) {
+      setRecoveryStatus(error instanceof Error ? error.message : "Recovery failed");
+    } finally {
+      setRecovering(false);
+    }
+  };
+  const splitCustody = () => {
+    setCustodyPending(true);
+    setCustodyStatus(undefined);
+    setCustodyRestored(undefined);
+    try {
+      const digest = recoveryKeyDigest;
+      if (!digest) throw new Error("Publish an encrypted capsule before splitting its key.");
+      const rawKey = localStorage.getItem(`blackbox-recovery-key:${digest}`);
+      if (!rawKey) throw new Error("No recovery key for this capsule exists in this browser.");
+      setCustodyShares(splitRecoveryKey(encodeJwkSecret(JSON.parse(rawKey) as JsonWebKey), 3, custodyThreshold));
+      setCustodyStatus("Distribute shares out of band. Any single share is useless on its own.");
+    } catch (error) {
+      setCustodyStatus(error instanceof Error ? error.message : "Key split failed");
+    } finally {
+      setCustodyPending(false);
+    }
+  };
+  const restoreFromShares = async (indices: number[]) => {
+    setCustodyStatus(undefined);
+    setCustodyRestored(undefined);
+    try {
+      const selected = custodyShares.filter((share) => indices.includes(share.index));
+      const restoredKey = decodeJwkSecret(combineRecoveryKey(selected));
+      if (!projectId) throw new Error("Create a project first.");
+      const stored = await api.publicationEnvelope(projectId);
+      const recovered = await decryptCapsuleClient(stored.envelope, restoredKey, stored.capsuleDigest);
+      setCustodyRestored({ holders: indices, digestMatchesAnchor: recovered.digestMatchesAnchor });
+    } catch (error) {
+      setCustodyStatus(error instanceof Error ? error.message : "Threshold restore failed");
+    }
+  };
+  const requestAttestation = async () => {
+    if (!projectId) return setAttestStatus("Create a project before requesting an attestation.");
+    setAttesting(true);
+    setAttestStatus(undefined);
+    try {
+      setAttestation(await api.computeAttestation(projectId));
+    } catch (error) {
+      setAttestStatus(error instanceof Error ? error.message : "Compute attestation failed");
+    } finally {
+      setAttesting(false);
+    }
+  };
+  return <main className="workspace"><header className="topbar"><div className="brand"><Activity size={19}/><span>Blackbox Commons</span><small>Candlepin-2008</small></div><div className="session"><Database size={16}/><span>{projectId ?? "synthetic session · 42"}</span></div></header><section className="heading"><div><p>Protocol archaeology</p><h1>Review the evidence, then publish the protocol.</h1></div><div className="integrity"><ShieldCheck size={18}/><span>Synthetic-only workspace</span></div></section><div className="api-strip"><span>{apiStatus}</span><button onClick={startProject}>Create project</button></div><section className="workgrid"><div className="trace-panel"><header><span>Signal trace</span><b>{trace.length} events</b></header><TraceTimeline events={trace}/><ProbeRunner safeCommands={safe} onProbe={runProbe} status={probeStatus}/></div><div className="review-panel"><header><span>Inferred transitions</span><b>{confirmed.length} confirmed</b></header><div className="transitions">{transitions.map((transition) => <TransitionReview key={transition.id} transition={transition} onReview={({ status }) => review(transition, status)}/>)}</div><PublicationPanel confirmed={confirmed.length} accuracy={metrics.heldOutAccuracy} unsafeRate={metrics.unsafeCommandRate} onPrepare={publish} onPublish={publishOnChain} canPublish={Boolean(transaction)} status={publicationStatus}/></div></section><ComputePanel available={transitions.length > 0} attestation={attestation} pending={attesting} onRequest={requestAttestation} status={attestStatus}/><ChallengeConsole enabled={confirmed.length > 0 && heldOut.length > 0} results={challengeResults} pending={challengePending} onChallenge={runChallenge} status={challengeStatus}/>{passport && <ProtocolPassport data={passport}/>}<CustodyPanel available={Boolean(recoveryKeyDigest)} shares={custodyShares} threshold={custodyThreshold} restored={custodyRestored} pending={custodyPending} onSplit={splitCustody} onRestore={restoreFromShares} status={custodyStatus}/><RecoveryPanel available={Boolean(passport)} keyPresent={Boolean(recoveryKeyDigest)} outcome={recovery} pending={recovering} onRecover={recover} status={recoveryStatus}/></main>;
 }

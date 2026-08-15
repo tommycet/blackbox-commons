@@ -74,4 +74,12 @@ contract DeployScriptGuardTest is Test {
         vm.expectRevert(abi.encodeWithSelector(DeployProtocolCapsuleRegistry.UnexpectedChain.selector, 1));
         script.run();
     }
+
+    function testRejectsMainnetWhenGalileoIsExplicitlySelected() public {
+        DeployProtocolCapsuleRegistry script = new DeployProtocolCapsuleRegistry();
+        vm.setEnv("ZERO_G_TARGET_CHAIN_ID", "16602");
+        vm.chainId(16661);
+        vm.expectRevert(abi.encodeWithSelector(DeployProtocolCapsuleRegistry.UnexpectedChain.selector, 16661));
+        script.run();
+    }
 }

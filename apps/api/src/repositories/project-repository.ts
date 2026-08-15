@@ -1,6 +1,20 @@
-import { execFileSync } from "node:child_process";
 import type { CandidateTransition, ProtocolCapsule, TraceEvent } from "@blackbox/protocol-core";
 import type { ReviewHistory } from "@blackbox/protocol-core";
+
+interface SQLiteStatement {
+  get(...parameters: string[]): unknown;
+  run(...parameters: string[]): unknown;
+}
+
+interface SQLiteDatabase {
+  exec(sql: string): void;
+  prepare(sql: string): SQLiteStatement;
+  close(): void;
+}
+
+interface SQLiteModule {
+  DatabaseSync: new (path: string) => SQLiteDatabase;
+}
 
 export interface ProjectRecord {
   id: string;
@@ -16,11 +30,15 @@ export interface ProjectRecord {
 
 export class ProjectRepository {
   private readonly projects = new Map<string, ProjectRecord>();
-  private readonly databasePath: string;
+  private readonly database?: SQLiteDatabase;
 
   constructor(databasePath = ":memory:") {
-    this.databasePath = databasePath;
-    this.sql("CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, payload TEXT NOT NULL)");
+    if (databasePath !== ":memory:") {
+      const sqlite = process.getBuiltinModule("node:sqlite") as SQLiteModule | undefined;
+      if (!sqlite) throw new Error("This Node runtime does not provide node:sqlite; use Node.js 22 or newer");
+      this.database = new sqlite.DatabaseSync(databasePath);
+      this.database.exec("CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, payload TEXT NOT NULL)");
+    }
   }
 
   create(controllerFamily: "Candlepin-2008" = "Candlepin-2008"): ProjectRecord {
@@ -33,10 +51,10 @@ export class ProjectRepository {
 
   get(id: string): ProjectRecord | undefined {
     const cached = this.projects.get(id);
-    if (cached || this.databasePath === ":memory:") return cached;
-    const raw = this.query(`SELECT payload FROM projects WHERE id = '${id.replaceAll("'", "''")}'`);
-    if (!raw) return undefined;
-    const project = JSON.parse(raw) as ProjectRecord;
+    if (cached || !this.database) return cached;
+    const row = this.database.prepare("SELECT payload FROM projects WHERE id = ?").get(id) as { payload: string } | undefined;
+    if (!row) return undefined;
+    const project = JSON.parse(row.payload) as ProjectRecord;
     this.projects.set(id, project);
     return project;
   }
@@ -51,17 +69,10 @@ export class ProjectRepository {
   }
 
   persist(project: ProjectRecord): void {
-    const payload = JSON.stringify(project).replaceAll("'", "''");
-    this.sql(`INSERT OR REPLACE INTO projects (id, payload) VALUES ('${project.id.replaceAll("'", "''")}', '${payload}')`);
+    this.database?.prepare("INSERT INTO projects (id, payload) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET payload = excluded.payload").run(project.id, JSON.stringify(project));
   }
 
-  private sql(statement: string): void {
-    if (this.databasePath === ":memory:") return;
-    execFileSync("sqlite3", [this.databasePath], { input: statement, stdio: ["pipe", "ignore", "ignore"] });
-  }
-
-  private query(statement: string): string | undefined {
-    const output = execFileSync("sqlite3", ["-noheader", "-batch", this.databasePath, statement], { encoding: "utf8" }).trim();
-    return output || undefined;
+  close(): void {
+    this.database?.close();
   }
 }

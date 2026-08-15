@@ -6,11 +6,16 @@ import {ProtocolCapsuleRegistry} from "../src/ProtocolCapsuleRegistry.sol";
 
 contract DeployProtocolCapsuleRegistry is Script {
     uint256 internal constant ZERO_G_MAINNET_CHAIN_ID = 16661;
+    uint256 internal constant ZERO_G_GALILEO_CHAIN_ID = 16602;
 
     error UnexpectedChain(uint256 actual);
 
     function run() external returns (ProtocolCapsuleRegistry registry) {
-        if (block.chainid != ZERO_G_MAINNET_CHAIN_ID) {
+        uint256 targetChainId = vm.envOr("ZERO_G_TARGET_CHAIN_ID", ZERO_G_MAINNET_CHAIN_ID);
+        if (targetChainId != ZERO_G_MAINNET_CHAIN_ID && targetChainId != ZERO_G_GALILEO_CHAIN_ID) {
+            revert UnexpectedChain(targetChainId);
+        }
+        if (block.chainid != targetChainId) {
             revert UnexpectedChain(block.chainid);
         }
 

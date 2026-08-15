@@ -12,10 +12,12 @@ export interface EncryptedArtifact {
 
 export interface StorageAdapter {
   upload(artifact: EncryptedArtifact): Promise<string>;
+  download?(root: string): Promise<Uint8Array>;
 }
 
 export interface ZeroGStorageClient {
   uploadEncryptedFile(filePath: string): Promise<{ root: string }>;
+  downloadEncryptedFile(root: string): Promise<Uint8Array>;
 }
 
 export function createZeroGStorageClient(options: { indexerUrl: string; blockchainRpc: string; signer: Signer }): ZeroGStorageClient {
@@ -31,6 +33,12 @@ export function createZeroGStorageClient(options: { indexerUrl: string; blockcha
       } finally {
         await file.close();
       }
+    },
+    async downloadEncryptedFile(root: string): Promise<Uint8Array> {
+      const [blob, error] = await indexer.downloadToBlob(root, { proof: true });
+      if (error) throw error;
+      if (!blob) throw new Error("0G Storage returned no data for the requested root");
+      return new Uint8Array(await blob.arrayBuffer());
     },
   };
 }
@@ -51,5 +59,10 @@ export class ZeroGStorageAdapter implements StorageAdapter {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  }
+
+  async download(root: string): Promise<Uint8Array> {
+    if (!root) throw new Error("A 0G Storage root is required");
+    return this.client.downloadEncryptedFile(root);
   }
 }

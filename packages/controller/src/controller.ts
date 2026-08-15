@@ -1,4 +1,4 @@
-import { encodeFrame } from "./codec.js";
+import { encodeFrame, frameToHex } from "./codec.js";
 import type { Frame } from "./codec.js";
 import type { Observation, TraceEvent } from "@blackbox/protocol-core";
 
@@ -15,6 +15,7 @@ const opcodeByStep = {
   ball: "BALL_IN_FLIGHT",
   pinset: "AWAITING_PINSET",
   cycle: "PINSET_CYCLING",
+  scoreRequest: "SCORE_READY",
   score: "SCORE_READY",
   fault: "FAULT",
 } as const;
@@ -23,22 +24,30 @@ type Step = keyof typeof opcodeByStep;
 
 export class SyntheticController {
   private state: State = "Idle";
-  private readonly sessionId: string;
+  private readonly seedLabel: string;
+  private activeSessionId: string;
   private hiddenState: { probeCount: number; lastFrame: Frame | null } = { probeCount: 0, lastFrame: null };
 
   constructor(seed = 42) {
-    this.sessionId = `session_${seed.toString(16).padStart(8, "0")}`;
+    this.seedLabel = seed.toString(16).padStart(8, "0");
+    this.activeSessionId = `session_${this.seedLabel}`;
+  }
+
+  sessionIdFor(scenario: Scenario): string {
+    return `session_${this.seedLabel}_${scenario}`;
   }
 
   runScenario(name: Scenario): TraceEvent[] {
     const steps: Record<Scenario, Array<[Step, "rx" | "tx" | "observation", Observation?]>> = {
-      strike: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["pinset", "tx", "pins_set"], ["cycle", "tx"], ["score", "observation", "cycle_complete"]],
-      spare: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["pinset", "tx", "pins_set"], ["cycle", "tx"], ["ball", "rx"], ["score", "observation", "cycle_complete"]],
+      strike: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["pinset", "tx", "pins_set"], ["cycle", "tx"], ["scoreRequest", "tx"], ["score", "observation", "cycle_complete"]],
+      spare: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["pinset", "tx", "pins_set"], ["cycle", "tx"], ["scoreRequest", "tx"], ["score", "observation", "cycle_complete"]],
       foul: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["fault", "observation", "foul"]],
-      droppedPacket: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["pinset", "tx", "pins_set"], ["cycle", "tx"], ["score", "observation", "cycle_complete"]],
-      faultRecovery: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["fault", "observation", "foul"], ["reset", "tx"], ["ball", "rx"], ["score", "observation", "cycle_complete"]],
+      droppedPacket: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["pinset", "tx", "pins_set"], ["scoreRequest", "tx"], ["score", "observation", "cycle_complete"]],
+      faultRecovery: [["reset", "tx"], ["ball", "rx", "ball_entered"], ["fault", "observation", "foul"], ["reset", "tx"], ["pinset", "tx", "pins_set"], ["cycle", "tx"], ["scoreRequest", "tx"], ["score", "observation", "cycle_complete"]],
     };
 
+    this.activeSessionId = this.sessionIdFor(name);
+    this.state = "Idle";
     return steps[name].map(([step, direction, observation], index) => this.event(index, step, direction, observation));
   }
 
@@ -56,15 +65,15 @@ export class SyntheticController {
   }
 
   private event(atMs: number, step: Step, direction: TraceEvent["direction"], observation?: Observation): TraceEvent {
-    this.state = step === "ball" ? "BallInFlight" : step === "pinset" ? "AwaitingPinset" : step === "cycle" ? "PinsetCycling" : step === "score" ? "ScoreReady" : step === "fault" ? "Fault" : "Idle";
-    const frame = encodeFrame(opcodeByStep[step], [atMs & 0xff, observation ? observation.length : 0]);
+    this.state = step === "ball" ? "BallInFlight" : step === "pinset" ? "AwaitingPinset" : step === "cycle" ? "PinsetCycling" : step === "score" || step === "scoreRequest" ? "ScoreReady" : step === "fault" ? "Fault" : "Idle";
+    const frame = encodeFrame(opcodeByStep[step], step === "scoreRequest" ? [0x01] : [atMs & 0xff, observation ? observation.length : 0]);
     this.hiddenState.lastFrame = frame;
     return {
-      id: `${this.sessionId}_e${atMs.toString().padStart(3, "0")}`,
-      sessionId: this.sessionId,
+      id: `${this.activeSessionId}_e${atMs.toString().padStart(3, "0")}`,
+      sessionId: this.activeSessionId,
       atMs,
       direction,
-      payloadHex: `${frame.opcode.length.toString(16).padStart(2, "0")}${frame.payloadLength.toString(16).padStart(2, "0")}${frame.payload.map((byte) => byte.toString(16).padStart(2, "0")).join("")}${frame.checksum.toString(16).padStart(2, "0")}`,
+      payloadHex: frameToHex(frame),
       ...(observation ? { observation } : {}),
     };
   }

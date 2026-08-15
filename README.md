@@ -7,6 +7,11 @@ Blackbox Commons is built for the 0G Bridge Buildathon. The demo uses a determin
 ## What Is Real
 
 - Deterministic synthetic controller, protocol inference, review ledger, and publish gates.
+- Counterfactual falsification console that lets a reviewer attack the inferred protocol read-only.
+- One-click browser verification that reads the 0G registry directly by `eth_call`, with no dependency on this project's API.
+- Threshold key custody: 2-of-3 Shamir shares generated in-browser so a lost holder does not destroy a protocol.
+- Attested 0G Compute advisory layer that hashes its own prompt and response and quarantines unconfirmed probe suggestions.
+- Recovery path that pulls the ciphertext back from 0G Storage, decrypts it in the browser, and re-hashes it against the onchain anchor.
 - AES-256-GCM encrypted capsule envelopes, canonical SHA-256 digests, and 0G Storage adapter.
 - 0G Chain registry contract with local Foundry tests.
 - 0G Compute Router adapter with metadata-only input and deterministic failure fallback.
@@ -20,3 +25,7 @@ Blackbox Commons is built for the 0G Bridge Buildathon. The demo uses a determin
 No real hardware support, firmware flashing, marketplace, or generic agent loop is included.
 
 See `docs/architecture.md` and `docs/reproduction.md` for system boundaries, verification, and the mainnet evidence checklist.
+
+Start with [the Galileo testnet rehearsal](docs/galileo-rehearsal.md) before deploying to mainnet.
+
+For the Akindo Wave 3 judge walkthrough, use [the 90-second demo brief](docs/akindo-wave-3-demo.md).
