@@ -1,0 +1,2 @@
+import type { TraceEvent } from "@blackbox/protocol-core";
+export function TraceTimeline({ events }: { events: TraceEvent[] }) { return <section className="timeline" aria-label="Trace timeline">{events.map((event) => <div key={event.id} className={`signal signal--${event.direction}`}><time>{event.atMs} ms</time><span>{event.direction}</span><code>{event.payloadHex}</code><b>{event.observation ?? "packet"}</b></div>)}</section>; }
