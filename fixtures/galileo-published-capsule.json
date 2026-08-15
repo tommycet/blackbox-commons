@@ -1,0 +1,104 @@
+{
+  "capsule": {
+    "schemaVersion": 1,
+    "controllerFamily": "Candlepin-2008",
+    "states": [],
+    "transitions": [
+      {
+        "id": "t_tx:21:02",
+        "fromState": "state_session_0000002a_strike_e000",
+        "eventKey": "tx:21:02",
+        "toState": "observation_ball_entered",
+        "evidenceEventIds": [
+          "session_0000002a_strike_e000",
+          "session_0000002a_strike_e001",
+          "session_0000002a_spare_e000",
+          "session_0000002a_spare_e001",
+          "session_0000002a_faultRecovery_e000",
+          "session_0000002a_faultRecovery_e001",
+          "session_0000002a_faultRecovery_e003",
+          "session_0000002a_faultRecovery_e004"
+        ],
+        "confidence": 0.75,
+        "status": "confirmed",
+        "commandHex": "2102000023"
+      },
+      {
+        "id": "t_tx:43:02",
+        "fromState": "state_session_0000002a_strike_e002",
+        "eventKey": "tx:43:02",
+        "toState": "observation_cycle_complete",
+        "evidenceEventIds": [
+          "session_0000002a_strike_e002",
+          "session_0000002a_strike_e005",
+          "session_0000002a_spare_e002",
+          "session_0000002a_spare_e005",
+          "session_0000002a_faultRecovery_e004",
+          "session_0000002a_faultRecovery_e007"
+        ],
+        "confidence": 1,
+        "status": "confirmed",
+        "commandHex": "430202084f"
+      },
+      {
+        "id": "t_tx:54:02",
+        "fromState": "state_session_0000002a_strike_e003",
+        "eventKey": "tx:54:02",
+        "toState": "observation_cycle_complete",
+        "evidenceEventIds": [
+          "session_0000002a_strike_e003",
+          "session_0000002a_strike_e005",
+          "session_0000002a_spare_e003",
+          "session_0000002a_spare_e005",
+          "session_0000002a_faultRecovery_e005",
+          "session_0000002a_faultRecovery_e007"
+        ],
+        "confidence": 1,
+        "status": "confirmed",
+        "commandHex": "5402030059"
+      },
+      {
+        "id": "t_tx:65:01",
+        "fromState": "state_session_0000002a_strike_e004",
+        "eventKey": "tx:65:01",
+        "toState": "observation_cycle_complete",
+        "evidenceEventIds": [
+          "session_0000002a_strike_e004",
+          "session_0000002a_strike_e005",
+          "session_0000002a_spare_e004",
+          "session_0000002a_spare_e005",
+          "session_0000002a_faultRecovery_e006",
+          "session_0000002a_faultRecovery_e007"
+        ],
+        "confidence": 1,
+        "status": "confirmed",
+        "commandHex": "65010167"
+      }
+    ],
+    "safeCommandHexes": [
+      "2102000023",
+      "430202084f",
+      "5402030059",
+      "65010167"
+    ],
+    "heldOutAccuracy": 1,
+    "unsafeCommandRate": 0,
+    "humanConfirmedTransitionCount": 4,
+    "signerAddress": "0x0000000000000000000000000000000000000000"
+  },
+  "registry": {
+    "digest": "0d2c047adde9ab3585cc4f28a91f72da1b28cc1fa45b6afb14eb5a7e36218418",
+    "storageRoot": "0x7bba43ac645120c0a7dea8234f4a092da3e4cdc93acd92b1a50b361ad4af0b8d",
+    "version": 1,
+    "heldOutAccuracy": 1,
+    "unsafeCommandRate": 0
+  },
+  "provenance": {
+    "network": "0G Galileo Testnet",
+    "chainId": 16602,
+    "registryAddress": "0x024a526c3bDb22219545589d20ed343435EF22e6",
+    "publishTransaction": "0x0579097b0634b8adc7c67e2b194d974721216e12192316b4965f103b59955eab",
+    "explorer": "https://chainscan-galileo.0g.ai/tx/0x0579097b0634b8adc7c67e2b194d974721216e12192316b4965f103b59955eab",
+    "note": "Anchored on Galileo testnet. Not mainnet evidence."
+  }
+}
