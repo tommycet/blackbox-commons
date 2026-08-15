@@ -27,11 +27,12 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
 
   const project = (request: { params: { projectId: string } }) => repository.ensure(request.params.projectId);
 
+  app.get("/health", async () => ({ status: "ok" }));
   app.post("/projects", async (_request, reply) => reply.code(201).send(repository.create()));
   app.post<{ Params: { projectId: string }; Body: { events: TraceEvent[]; labels?: ProjectRecordLabel[] } }>("/projects/:projectId/traces/import", async (request, reply) => {
     const current = project(request);
     current.traces.push(...request.body.events);
-    current.labels.push(...(request.body.labels ?? []));
+    current.labels.push(...(request.body.labels ?? request.body.events.flatMap((event) => event.observation ? [{ eventId: event.id, observation: event.observation }] : [])));
     repository.persist(current);
     return reply.send({ projectId: current.id, imported: request.body.events.length });
   });

@@ -49,4 +49,16 @@ describe("inferProtocol", () => {
       expect(["proposed", "uncertain", "confirmed", "rejected"]).toContain(transition.status);
     });
   });
+
+  it("attributes each transmitted frame to its next labeled physical outcome", () => {
+    const trace: TraceEvent[] = [
+      { id: "tx1", sessionId: "s2", atMs: 1, direction: "tx", payloadHex: "aa0100" },
+      { id: "obs1", sessionId: "s2", atMs: 2, direction: "observation", payloadHex: "bb0100", observation: "ball_entered" },
+      { id: "tx2", sessionId: "s2", atMs: 3, direction: "tx", payloadHex: "cc0100" },
+      { id: "obs2", sessionId: "s2", atMs: 4, direction: "observation", payloadHex: "dd0100", observation: "pins_set" },
+    ];
+    const result = inferProtocol(trace, trace.flatMap((event) => event.observation ? [{ eventId: event.id, observation: event.observation }] : []));
+    expect(result).toContainEqual(expect.objectContaining({ eventKey: "tx:aa:01", toState: "observation_ball_entered", commandHex: "aa0100" }));
+    expect(result).toContainEqual(expect.objectContaining({ eventKey: "tx:cc:01", toState: "observation_pins_set", commandHex: "cc0100" }));
+  });
 });

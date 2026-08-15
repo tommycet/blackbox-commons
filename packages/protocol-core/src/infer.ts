@@ -1,5 +1,4 @@
-import type { TraceEvent, Observation, CandidateTransition, TransitionStatus } from "./schema.js";
-import { buildLabeledPaths, buildPrefixTree, mergePrefixTreeNodes, normalizeEvents } from "./normalize.js";
+import type { CandidateTransition, Observation, TraceEvent } from "./schema.js";
 
 export interface InferredProtocol {
   transitions: CandidateTransition[];
@@ -8,104 +7,59 @@ export interface InferredProtocol {
   comparableCount: number;
 }
 
-export function inferProtocol(
-  events: TraceEvent[],
-  labels: Array<{ eventId: string; observation: Observation }>,
-): CandidateTransition[] {
-  const { signatures, eventMap } = normalizeEvents(events);
-  const labeledPaths = buildLabeledPaths(events, labels);
+type Label = { eventId: string; observation: Observation };
 
-  if (labeledPaths.length === 0) {
-    return [];
-  }
+type Evidence = { command: TraceEvent; outcome: TraceEvent; observation: Observation };
 
-  const prefixTree = buildPrefixTree(labeledPaths);
-  const mergedTree = mergePrefixTreeNodes(prefixTree);
+export function inferProtocol(events: TraceEvent[], labels: Label[]): CandidateTransition[] {
+  const labelsById = new Map(labels.map((label) => [label.eventId, label.observation]));
+  const bySession = new Map<string, TraceEvent[]>();
+  for (const event of events) bySession.set(event.sessionId, [...(bySession.get(event.sessionId) ?? []), event]);
 
-  const transitions: CandidateTransition[] = [];
-  const transitionMap = new Map<string, { count: number; total: number; eventIds: string[]; fromState: string; toState: string }>();
-
-  for (const path of labeledPaths) {
-    for (let i = 0; i < path.path.length - 1; i++) {
-      const currentSig = path.path[i];
-      const nextSig = path.path[i + 1];
-
-      const key = `${currentSig.direction}:${currentSig.opcode}:${currentSig.length}`;
-      const fromState = `state_${path.eventId}`;
-      const toState = `state_${path.eventId}_next`;
-      
-      if (!transitionMap.has(key)) {
-        transitionMap.set(key, { count: 0, total: 0, eventIds: [], fromState, toState });
-      }
-      const entry = transitionMap.get(key)!;
-      entry.total++;
-      entry.eventIds.push(path.eventId);
-
-      if (nextSig.nearestObservation === path.label) {
-        entry.count++;
-      }
+  const evidence: Evidence[] = [];
+  for (const sessionEvents of bySession.values()) {
+    const ordered = [...sessionEvents].sort((left, right) => left.atMs - right.atMs);
+    for (let index = 0; index < ordered.length; index += 1) {
+      const command = ordered[index];
+      if (command.direction !== "tx" || !command.payloadHex) continue;
+      const outcome = ordered.slice(index + 1).find((event) => labelsById.has(event.id));
+      const observation = outcome ? labelsById.get(outcome.id) : undefined;
+      if (outcome && observation) evidence.push({ command, outcome, observation });
     }
   }
 
-  for (const [key, entry] of transitionMap) {
-    const confidence = entry.total > 0 ? entry.count / entry.total : 0;
-    const [direction, opcode, length] = key.split(":");
-
-    if (confidence >= 0.5) {
-      transitions.push({
-        id: `t_${key}`,
-        fromState: entry.fromState,
-        eventKey: key,
-        toState: entry.toState,
-        evidenceEventIds: entry.eventIds,
-        confidence,
-        status: "proposed",
-        commandHex: `${opcode.padStart(2, "0")}${length.padStart(2, "0")}${direction === "rx" ? "01" : direction === "tx" ? "02" : "03"}`,
-      });
-    }
+  const grouped = new Map<string, Evidence[]>();
+  for (const item of evidence) {
+    const key = signature(item.command);
+    grouped.set(key, [...(grouped.get(key) ?? []), item]);
   }
 
-  return transitions;
+  return [...grouped.entries()].map(([eventKey, samples]) => {
+    const outcomeCounts = new Map<Observation, number>();
+    for (const sample of samples) outcomeCounts.set(sample.observation, (outcomeCounts.get(sample.observation) ?? 0) + 1);
+    const [observation, support] = [...outcomeCounts.entries()].sort((left, right) => right[1] - left[1])[0];
+    const confidence = support / samples.length;
+    const representative = samples.find((sample) => sample.observation === observation)!;
+    return {
+      id: `t_${eventKey}`,
+      fromState: `state_${representative.command.id}`,
+      eventKey,
+      toState: `observation_${observation}`,
+      evidenceEventIds: samples.flatMap((sample) => [sample.command.id, sample.outcome.id]),
+      confidence,
+      status: "proposed",
+      commandHex: representative.command.payloadHex,
+    };
+  });
 }
 
-export function inferProtocolWithStats(
-  events: TraceEvent[],
-  labels: Array<{ eventId: string; observation: Observation }>,
-): InferredProtocol {
+function signature(event: TraceEvent): string {
+  const payloadHex = event.payloadHex ?? "";
+  return `${event.direction}:${payloadHex.slice(0, 2) || "00"}:${payloadHex.slice(2, 4) || "00"}`;
+}
+
+export function inferProtocolWithStats(events: TraceEvent[], labels: Label[]): InferredProtocol {
   const transitions = inferProtocol(events, labels);
-
-  const labeledPaths = buildLabeledPaths(events, labels);
-  const prefixTree = buildPrefixTree(labeledPaths);
-  const mergedTree = mergePrefixTreeNodes(prefixTree);
-
-  let supportCount = 0;
-  let comparableCount = 0;
-
-  for (const path of labeledPaths) {
-    comparableCount++;
-    let matched = true;
-    for (let i = 0; i < path.path.length - 1; i++) {
-      const currentSig = path.path[i];
-      const nextSig = path.path[i + 1];
-
-      const key = `${currentSig.direction}:${currentSig.opcode}:${currentSig.length}`;
-      const found = transitions.find(
-        (t) => t.commandHex && t.commandHex.startsWith(key.split(":").slice(0, 2).join("")),
-      );
-      if (!found && nextSig.nearestObservation === path.label) {
-        matched = false;
-        break;
-      }
-    }
-    if (matched) {
-      supportCount++;
-    }
-  }
-
-  return {
-    transitions,
-    confidence: supportCount / Math.max(comparableCount, 1),
-    supportCount,
-    comparableCount,
-  };
+  const supportCount = transitions.reduce((count, transition) => count + transition.evidenceEventIds.length / 2, 0);
+  return { transitions, confidence: transitions.length ? transitions.reduce((total, transition) => total + transition.confidence, 0) / transitions.length : 0, supportCount, comparableCount: supportCount };
 }

@@ -31,9 +31,7 @@ export function evaluateHeldOut(
       currentEvent.payloadHex?.substring(2, 4) || "00"
     }`;
 
-    const matchingTransition = confirmedTransitions.find(
-      (t) => t.commandHex && t.commandHex.startsWith(key.split(":").slice(0, 2).join("")),
-    );
+    const matchingTransition = confirmedTransitions.find((transition) => transition.eventKey === key);
 
     if (matchingTransition) {
       totalPredictions++;
