@@ -27,6 +27,15 @@ pnpm --filter @blackbox/web dev
 
 The Vite development server proxies `/projects` to the API. For separate browser/API deployments, set `VITE_API_BASE_URL` to the API origin.
 
+## Publish From the Browser
+
+1. Click **Create project** to import the synthetic trace and infer candidates.
+2. Confirm at least four transitions; the panel unlocks once accuracy is at least `0.80` and the unsafe-command rate is `0`.
+3. Click **Prepare encrypted capsule**. The browser encrypts the capsule, stores the recovery JWK under `blackbox-recovery-key:<digest>` in local storage, and the API uploads only the ciphertext envelope.
+4. Click **Publish to 0G mainnet** to sign the prepared `publishCapsule` transaction with an injected wallet. The API records the receipt and returns the Chainscan URL.
+
+`PROTOCOL_CAPSULE_REGISTRY_ADDRESS` must point at the deployed registry before step 4 produces a real mainnet transaction.
+
 ## 0G Mainnet Deployment
 
 The registry is configured for 0G mainnet chain ID `16661` and `https://evmrpc.0g.ai`. A deployment is deliberately not included until the operator supplies a funded deployment key; no address or transaction link is fabricated.

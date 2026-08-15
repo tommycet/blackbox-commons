@@ -2,7 +2,8 @@ export type ApiClient = {
   createProject(): Promise<{ id: string }>;
   importTrace(projectId: string, events: unknown[]): Promise<void>;
   preparePublication(projectId: string): Promise<{ capsule: unknown; digest: string }>;
-  publishEnvelope(projectId: string, capsule: unknown, envelope: unknown): Promise<{ storageRoot: string; transaction?: { chainId: number } }>;
+  publishEnvelope(projectId: string, capsule: unknown, envelope: unknown): Promise<{ storageRoot: string; digest: string; transaction?: { chainId: number; to: string; data: string; value?: string } }>;
+  recordReceipt(projectId: string, txHash: string): Promise<void>;
   infer(projectId: string): Promise<{ transitions: unknown[] }>;
   review(projectId: string, transitionId: string, action: "approve" | "reject"): Promise<{ status: string }>;
   evaluate(projectId: string, heldOutEvents: unknown[]): Promise<{ heldOutAccuracy: number; unsafeCommandRate: number }>;
@@ -31,6 +32,7 @@ export const api: ApiClient = {
   async infer(projectId) { const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/infer`, { method: "POST" }); if (!response.ok) throw new Error("Could not infer protocol"); return response.json(); },
   async review(projectId, transitionId, action) { const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ transitionId, action, reviewerAddress: "0x0000000000000000000000000000000000000001" }) }); if (!response.ok) throw new Error("Could not record review"); return response.json(); },
   async evaluate(projectId, heldOutEvents) { const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/evaluate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ heldOutEvents }) }); if (!response.ok) throw new Error("Could not evaluate protocol"); return response.json(); },
+  async recordReceipt(projectId, txHash) { const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/publications/receipt`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ txHash }) }); if (!response.ok) throw new Error("Could not persist publication receipt"); },
 };
 
 function apiBaseUrl(): string {

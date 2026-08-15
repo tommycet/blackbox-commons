@@ -10,6 +10,7 @@ Blackbox Commons is a synthetic-only protocol archaeology lab for the `Candlepin
 4. `apps/api` accepts only the client-created envelope and sends encrypted bytes to 0G Storage. The browser retains the AES recovery key as JWK in local storage; it is never sent to the API, persisted on chain, or placed in the project record.
 5. 0G Compute receives transition metadata and evidence counts only. It cannot confirm transitions or introduce probe commands; malformed responses fall back deterministically.
 6. `ProtocolCapsuleRegistry` stores only capsule digest/hash, encrypted Storage root, version, metrics, publisher, and timestamp on 0G Chain.
+7. The onchain `capsuleHash` is exactly the canonical SHA-256 capsule digest, and the API refuses an envelope whose digest does not match the prepared capsule.
 
 ## Publication Gates
 

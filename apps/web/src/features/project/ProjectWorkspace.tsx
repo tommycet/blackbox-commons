@@ -7,6 +7,7 @@ import { ProbeRunner } from "../probes/ProbeRunner";
 import { PublicationPanel } from "../publication/PublicationPanel";
 import { api } from "../../lib/api";
 import { encryptCapsuleClient } from "../../lib/crypto";
+import { chainscanUrl, submitInjectedTransaction } from "../../lib/chain";
 
 const outcomes = ["ball_entered", "pins_set", "cycle_complete", "foul"] as const;
 const trace: TraceEvent[] = outcomes.flatMap((observation, index) => [
@@ -20,6 +21,7 @@ export function ProjectWorkspace() {
   const [metrics, setMetrics] = useState({ heldOutAccuracy: 0, unsafeCommandRate: 0 });
   const [apiStatus, setApiStatus] = useState("Create a synthetic project to begin.");
   const [publicationStatus, setPublicationStatus] = useState<string>();
+  const [transaction, setTransaction] = useState<{ chainId: number; to: string; data: string; value?: string }>();
   const confirmed = transitions.filter((transition) => transition.status === "confirmed");
   const safe = confirmed.flatMap((transition) => transition.commandHex ? [transition.commandHex] : []);
 
@@ -49,8 +51,17 @@ export function ProjectWorkspace() {
       const encrypted = await encryptCapsuleClient(prepared.capsule);
       localStorage.setItem(`blackbox-recovery-key:${prepared.digest}`, JSON.stringify(encrypted.recoveryKeyJwk));
       const result = await api.publishEnvelope(projectId, prepared.capsule, encrypted.envelope);
+      setTransaction(result.transaction);
       setPublicationStatus(`Encrypted capsule stored at ${result.storageRoot}. Recovery key stays in this browser.`);
     } catch (error) { setPublicationStatus(error instanceof Error ? error.message : "Publication preparation failed"); }
   };
-  return <main className="workspace"><header className="topbar"><div className="brand"><Activity size={19}/><span>Blackbox Commons</span><small>Candlepin-2008</small></div><div className="session"><Database size={16}/><span>{projectId ?? "synthetic session · 42"}</span></div></header><section className="heading"><div><p>Protocol archaeology</p><h1>Review the evidence, then publish the protocol.</h1></div><div className="integrity"><ShieldCheck size={18}/><span>Synthetic-only workspace</span></div></section><div className="api-strip"><span>{apiStatus}</span><button onClick={startProject}>Create project</button></div><section className="workgrid"><div className="trace-panel"><header><span>Signal trace</span><b>{trace.length} events</b></header><TraceTimeline events={trace}/><ProbeRunner safeCommands={safe}/></div><div className="review-panel"><header><span>Inferred transitions</span><b>{confirmed.length} confirmed</b></header><div className="transitions">{transitions.map((transition) => <TransitionReview key={transition.id} transition={transition} onReview={({ status }) => review(transition, status)}/>)}</div><PublicationPanel confirmed={confirmed.length} accuracy={metrics.heldOutAccuracy} unsafeRate={metrics.unsafeCommandRate} onPrepare={publish} status={publicationStatus}/></div></section></main>;
+  const publishOnChain = async () => {
+    if (!projectId || !transaction) return setPublicationStatus("Prepare an encrypted capsule before publishing.");
+    try {
+      const txHash = await submitInjectedTransaction(transaction);
+      await api.recordReceipt(projectId, txHash);
+      setPublicationStatus(`Published on 0G mainnet: ${chainscanUrl(txHash)}`);
+    } catch (error) { setPublicationStatus(error instanceof Error ? error.message : "Wallet publication failed"); }
+  };
+  return <main className="workspace"><header className="topbar"><div className="brand"><Activity size={19}/><span>Blackbox Commons</span><small>Candlepin-2008</small></div><div className="session"><Database size={16}/><span>{projectId ?? "synthetic session · 42"}</span></div></header><section className="heading"><div><p>Protocol archaeology</p><h1>Review the evidence, then publish the protocol.</h1></div><div className="integrity"><ShieldCheck size={18}/><span>Synthetic-only workspace</span></div></section><div className="api-strip"><span>{apiStatus}</span><button onClick={startProject}>Create project</button></div><section className="workgrid"><div className="trace-panel"><header><span>Signal trace</span><b>{trace.length} events</b></header><TraceTimeline events={trace}/><ProbeRunner safeCommands={safe}/></div><div className="review-panel"><header><span>Inferred transitions</span><b>{confirmed.length} confirmed</b></header><div className="transitions">{transitions.map((transition) => <TransitionReview key={transition.id} transition={transition} onReview={({ status }) => review(transition, status)}/>)}</div><PublicationPanel confirmed={confirmed.length} accuracy={metrics.heldOutAccuracy} unsafeRate={metrics.unsafeCommandRate} onPrepare={publish} onPublish={publishOnChain} canPublish={Boolean(transaction)} status={publicationStatus}/></div></section></main>;
 }
