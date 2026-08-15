@@ -8,6 +8,10 @@ import { FakeStorageAdapter } from "./adapters/storage.fake.js";
 import { explainInference } from "./services/explain-inference.js";
 import type { ComputeAdapter } from "./adapters/compute.js";
 import type { RegistryAdapter } from "./adapters/registry.js";
+import { createZeroGStorageClient, ZeroGStorageAdapter } from "./adapters/storage.js";
+import { ZeroGRegistryAdapter } from "./adapters/registry.js";
+import { ZeroGComputeAdapter } from "./adapters/compute.js";
+import { JsonRpcProvider, Wallet } from "ethers";
 
 export interface ApiDependencies {
   repository?: ProjectRepository;
@@ -87,7 +91,25 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
 type ProjectRecordLabel = { eventId: string; observation: NonNullable<TraceEvent["observation"]> };
 
 export async function startServer(port = Number(process.env.PORT ?? 3000)): Promise<FastifyInstance> {
-  const app = buildApp();
+  const app = buildApp(createProductionDependencies(process.env));
   await app.listen({ port, host: "0.0.0.0" });
   return app;
+}
+
+export function createProductionDependencies(environment: NodeJS.ProcessEnv): ApiDependencies {
+  if (environment.NODE_ENV !== "production") return {};
+  const required = ["ZERO_G_STORAGE_INDEXER_URL", "ZERO_G_EVM_RPC_URL", "ZERO_G_STORAGE_PRIVATE_KEY", "PROTOCOL_CAPSULE_REGISTRY_ADDRESS"] as const;
+  for (const name of required) {
+    if (!environment[name]) throw new Error(`Missing required production configuration: ${name}`);
+  }
+  const provider = new JsonRpcProvider(environment.ZERO_G_EVM_RPC_URL);
+  const signer = new Wallet(environment.ZERO_G_STORAGE_PRIVATE_KEY!, provider);
+  const dependencies: ApiDependencies = {
+    storage: new ZeroGStorageAdapter(createZeroGStorageClient({ indexerUrl: environment.ZERO_G_STORAGE_INDEXER_URL!, blockchainRpc: environment.ZERO_G_EVM_RPC_URL!, signer })),
+    registry: new ZeroGRegistryAdapter(environment.PROTOCOL_CAPSULE_REGISTRY_ADDRESS!),
+  };
+  if (environment.ZERO_G_COMPUTE_API_KEY && environment.ZERO_G_COMPUTE_MODEL) {
+    dependencies.compute = new ZeroGComputeAdapter({ apiKey: environment.ZERO_G_COMPUTE_API_KEY, model: environment.ZERO_G_COMPUTE_MODEL });
+  }
+  return dependencies;
 }
