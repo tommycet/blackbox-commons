@@ -1,16 +1,19 @@
 import Fastify, { type FastifyInstance } from "fastify";
-import { capsuleDigest } from "@blackbox/protocol-crypto";
+import { capsuleDigest, encryptCapsule, generateCapsuleKey } from "@blackbox/protocol-crypto";
+import { createHash } from "node:crypto";
 import { buildPublishableCapsule, applyReview, createReviewHistory, evaluateHeldOut, inferProtocol, interpret, type CandidateTransition, type TraceEvent } from "@blackbox/protocol-core";
 import { ProjectRepository } from "./repositories/project-repository.js";
 import type { StorageAdapter } from "./adapters/storage.js";
 import { FakeStorageAdapter } from "./adapters/storage.fake.js";
 import { explainInference } from "./services/explain-inference.js";
 import type { ComputeAdapter } from "./adapters/compute.js";
+import type { RegistryAdapter } from "./adapters/registry.js";
 
 export interface ApiDependencies {
   repository?: ProjectRepository;
   storage?: StorageAdapter;
   compute?: ComputeAdapter;
+  registry?: RegistryAdapter;
 }
 
 export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
@@ -58,13 +61,15 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
     try {
       const capsule = buildPublishableCapsule({ transitions: current.transitions, metrics, signerAddress: request.body?.signerAddress, states: [] });
       const serialized = JSON.stringify(capsule);
-      const bytes = new TextEncoder().encode(serialized);
       const digest = capsuleDigest(serialized);
-      const storageRoot = await storage.upload({ bytes, digest: await import("node:crypto").then(({ createHash }) => createHash("sha256").update(bytes).digest("hex")) });
+      const envelope = await encryptCapsule(serialized, await generateCapsuleKey());
+      const bytes = new TextEncoder().encode(JSON.stringify(envelope));
+      const storageRoot = await storage.upload({ bytes, digest: createHash("sha256").update(bytes).digest("hex") });
       current.capsule = capsule;
       current.publication = { storageRoot, digest, version: request.body?.version ?? 1 };
       repository.persist(current);
-      return reply.code(201).send({ status: "prepared", capsule, storageRoot, digest, version: current.publication.version });
+      const transaction = dependencies.registry ? await dependencies.registry.buildPublishPayload(capsule, storageRoot, current.publication.version) : undefined;
+      return reply.code(201).send({ status: "prepared", capsule, storageRoot, digest, version: current.publication.version, transaction });
     } catch (error) {
       return reply.code(409).send({ code: "PROTOCOL_NOT_PUBLISHABLE", message: error instanceof Error ? error.message : "Protocol quality gates are unmet" });
     }
