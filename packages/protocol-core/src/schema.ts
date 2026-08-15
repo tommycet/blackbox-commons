@@ -9,6 +9,9 @@ export type TransitionStatus = z.infer<typeof transitionStatusSchema>;
 export const observationSchema = z.enum(["ball_entered", "pins_set", "cycle_complete", "foul"]);
 export type Observation = z.infer<typeof observationSchema>;
 
+/** Supported synthetic controller families. Adding a family requires a codec and controller. */
+export const controllerFamilySchema = z.enum(["Candlepin-2008", "Hopper-1994"]);
+export type ControllerFamily = z.infer<typeof controllerFamilySchema>;
 export const traceEventSchema = z.object({
   id: z.string(),
   sessionId: z.string(),
@@ -40,7 +43,7 @@ export type ProtocolMetrics = z.infer<typeof protocolMetricsSchema>;
 
 export const protocolCapsuleSchema = z.object({
   schemaVersion: z.literal(1),
-  controllerFamily: z.literal("Candlepin-2008"),
+  controllerFamily: controllerFamilySchema,
   states: z.array(z.string()),
   transitions: z.array(candidateTransitionSchema),
   safeCommandHexes: z.array(z.string()),
