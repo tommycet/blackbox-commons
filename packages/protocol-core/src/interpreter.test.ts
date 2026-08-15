@@ -49,6 +49,22 @@ describe("interpret", () => {
 
     expect(result.predictedStateByEvent.get("e2")).toBe("terminal_state");
   });
+
+  it("never marks a proposed command eligible", () => {
+    const events: TraceEvent[] = [
+      { id: "e1", sessionId: "s1", atMs: 100, direction: "tx", payloadHex: "aa01" },
+      { id: "e2", sessionId: "s1", atMs: 200, direction: "rx", payloadHex: "bb02" },
+    ];
+
+    const transitions: CandidateTransition[] = [
+      { id: "t1", fromState: "Idle", eventKey: "tx:aa:01", toState: "BallInFlight", evidenceEventIds: ["e1"], confidence: 0.9, status: "proposed", commandHex: "aa01" },
+    ];
+
+    const result = interpret(transitions, events);
+
+    expect(result.predictedStateByEvent.has("e2")).toBe(true);
+    expect(result.eligibleCommands).toEqual([]);
+  });
 });
 
 describe("createProtocolCapsule", () => {

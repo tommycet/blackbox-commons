@@ -24,7 +24,7 @@ export interface ApiDependencies {
 export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
   const repository = dependencies.repository ?? new ProjectRepository();
   const storage = dependencies.storage ?? new FakeStorageAdapter("/tmp/blackbox-commons-storage");
-  const registry = dependencies.registry ?? defaultRegistry(process.env.PROTOCOL_CAPSULE_REGISTRY_ADDRESS);
+  const registry = dependencies.registry ?? configuredRegistry(process.env.PROTOCOL_CAPSULE_REGISTRY_ADDRESS);
   const app = Fastify({ logger: false });
 
   const project = (request: { params: { projectId: string } }) => repository.ensure(request.params.projectId);
@@ -53,7 +53,15 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
     repository.persist(current);
     return reply.send({ transitionId: request.body.transitionId, status: current.transitions.find((transition) => transition.id === request.body.transitionId)?.status, reviewHistory: current.reviewHistory });
   });
-  app.post<{ Params: { projectId: string }; Body: { events?: TraceEvent[] } }>("/projects/:projectId/probes", async (request, reply) => reply.send({ projectId: project(request).id, events: request.body.events ?? [] }));
+  app.post<{ Params: { projectId: string }; Body: { commandHex: string; events?: TraceEvent[] } }>("/projects/:projectId/probes", async (request, reply) => {
+    const current = project(request);
+    const { eligibleCommands } = interpret(current.transitions, current.traces);
+    const commandHex = request.body?.commandHex;
+    if (!commandHex || !eligibleCommands.includes(commandHex)) {
+      return reply.code(403).send({ code: "COMMAND_NOT_CONFIRMED", message: "Only human-confirmed safe commands can be probed", eligibleCommands });
+    }
+    return reply.send({ projectId: current.id, commandHex, events: request.body.events ?? [], eligibleCommands });
+  });
   app.post<{ Params: { projectId: string }; Body?: { heldOutEvents?: TraceEvent[] } }>("/projects/:projectId/evaluate", async (request, reply) => {
     const current = project(request);
     const capsule = current.capsule ?? { schemaVersion: 1 as const, controllerFamily: "Candlepin-2008" as const, states: [], transitions: current.transitions, safeCommandHexes: [], heldOutAccuracy: 0, unsafeCommandRate: 0, humanConfirmedTransitionCount: current.transitions.filter((transition) => transition.status === "confirmed").length, signerAddress: "0x0000000000000000000000000000000000000000" };
@@ -88,7 +96,8 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
       current.publication = { storageRoot, digest, version: request.body?.version ?? 1 };
       repository.persist(current);
       const transaction = registry ? await registry.buildPublishPayload(capsule, digest, storageRoot, current.publication.version) : undefined;
-      return reply.code(201).send({ status: "prepared", capsule, storageRoot, digest, version: current.publication.version, transaction });
+      const registryConfigured = Boolean(registry);
+      return reply.code(201).send({ status: "prepared", capsule, storageRoot, digest, version: current.publication.version, transaction, registryConfigured });
     } catch (error) {
       return reply.code(409).send({ code: "PROTOCOL_NOT_PUBLISHABLE", message: error instanceof Error ? error.message : "Protocol quality gates are unmet" });
     }
@@ -111,10 +120,9 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
 
 type ProjectRecordLabel = { eventId: string; observation: NonNullable<TraceEvent["observation"]> };
 
-const LOCAL_REGISTRY_PLACEHOLDER = "0x0000000000000000000000000000000000001666";
-
-function defaultRegistry(address?: string): RegistryAdapter {
-  return new ZeroGRegistryAdapter(address && /^0x[0-9a-fA-F]{40}$/.test(address) ? address : LOCAL_REGISTRY_PLACEHOLDER);
+function configuredRegistry(address?: string): RegistryAdapter | undefined {
+  if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) return undefined;
+  return new ZeroGRegistryAdapter(address);
 }
 
 export async function startServer(port = Number(process.env.PORT ?? 3000)): Promise<FastifyInstance> {

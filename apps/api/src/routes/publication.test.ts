@@ -40,7 +40,7 @@ describe("publication route", () => {
       const digest = capsuleDigest(JSON.stringify(capsule));
       const response = await app.inject({ method: "POST", url: `/projects/${project.id}/publications`, payload: { version: 1, capsule, envelope: { iv: "client", ciphertext: "client-only", tag: "client", digest } } });
       expect(response.statusCode).toBe(201);
-      expect(response.json()).toMatchObject({ status: "prepared", transaction: { chainId: 16661 } });
+      expect(response.json()).toMatchObject({ status: "prepared", registryConfigured: true, transaction: { chainId: 16661 } });
       await app.close();
     } finally { await rm(directory, { recursive: true, force: true }); }
   });
@@ -52,5 +52,23 @@ describe("publication route", () => {
     expect(response.statusCode).toBe(409);
     expect(response.json().message).toContain("digest");
     await app.close();
+  });
+
+  it("omits a signable transaction when no registry address is configured", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "blackbox-api-noregistry-"));
+    try {
+      const repository = new ProjectRepository();
+      const app = buildApp({ repository, storage: new FakeStorageAdapter(directory) });
+      const project = repository.create();
+      const record = repository.get(project.id)!;
+      record.transitions = ["t1", "t2", "t3", "t4"].map((id, index) => ({ id, fromState: `s${index}`, eventKey: `tx:${index}`, toState: `s${index + 1}`, evidenceEventIds: [`e${index}`], confidence: 0.9, status: "confirmed" as const, commandHex: `0${index + 1}02` }));
+      const capsule = { schemaVersion: 1, controllerFamily: "Candlepin-2008", states: [], transitions: record.transitions, safeCommandHexes: record.transitions.map((transition) => transition.commandHex), heldOutAccuracy: 0.9, unsafeCommandRate: 0, humanConfirmedTransitionCount: 4, signerAddress: "0x0000000000000000000000000000000000000000" };
+      const digest = capsuleDigest(JSON.stringify(capsule));
+      const response = await app.inject({ method: "POST", url: `/projects/${project.id}/publications`, payload: { capsule, envelope: { iv: "x", ciphertext: "x", tag: "x", digest } } });
+      expect(response.statusCode).toBe(201);
+      expect(response.json()).toMatchObject({ registryConfigured: false });
+      expect(response.json().transaction).toBeUndefined();
+      await app.close();
+    } finally { await rm(directory, { recursive: true, force: true }); }
   });
 });

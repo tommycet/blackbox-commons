@@ -29,6 +29,7 @@ export function interpret(
       transitionByCommand.set(t.commandHex, t);
     }
   }
+  const confirmedCommands = new Set(confirmedTransitions.flatMap((transition) => transition.commandHex ? [transition.commandHex] : []));
 
   for (let i = 0; i < events.length - 1; i++) {
     const currentEvent = events[i];
@@ -48,7 +49,7 @@ export function interpret(
 
     if (matchingTransition && matchingTransition.commandHex) {
       predictedStateByEvent.set(nextEvent.id, `state_${matchingTransition.id}`);
-      eligibleCommands.add(matchingTransition.commandHex);
+      if (confirmedCommands.has(matchingTransition.commandHex)) eligibleCommands.add(matchingTransition.commandHex);
     } else {
       unknownEdges.push({ fromEvent: currentEvent.id, toEvent: nextEvent.id });
     }

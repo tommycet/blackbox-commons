@@ -22,6 +22,7 @@ export function ProjectWorkspace() {
   const [apiStatus, setApiStatus] = useState("Create a synthetic project to begin.");
   const [publicationStatus, setPublicationStatus] = useState<string>();
   const [transaction, setTransaction] = useState<{ chainId: number; to: string; data: string; value?: string }>();
+  const [probeStatus, setProbeStatus] = useState<string>();
   const confirmed = transitions.filter((transition) => transition.status === "confirmed");
   const safe = confirmed.flatMap((transition) => transition.commandHex ? [transition.commandHex] : []);
 
@@ -63,5 +64,12 @@ export function ProjectWorkspace() {
       setPublicationStatus(`Published on 0G mainnet: ${chainscanUrl(txHash)}`);
     } catch (error) { setPublicationStatus(error instanceof Error ? error.message : "Wallet publication failed"); }
   };
-  return <main className="workspace"><header className="topbar"><div className="brand"><Activity size={19}/><span>Blackbox Commons</span><small>Candlepin-2008</small></div><div className="session"><Database size={16}/><span>{projectId ?? "synthetic session · 42"}</span></div></header><section className="heading"><div><p>Protocol archaeology</p><h1>Review the evidence, then publish the protocol.</h1></div><div className="integrity"><ShieldCheck size={18}/><span>Synthetic-only workspace</span></div></section><div className="api-strip"><span>{apiStatus}</span><button onClick={startProject}>Create project</button></div><section className="workgrid"><div className="trace-panel"><header><span>Signal trace</span><b>{trace.length} events</b></header><TraceTimeline events={trace}/><ProbeRunner safeCommands={safe}/></div><div className="review-panel"><header><span>Inferred transitions</span><b>{confirmed.length} confirmed</b></header><div className="transitions">{transitions.map((transition) => <TransitionReview key={transition.id} transition={transition} onReview={({ status }) => review(transition, status)}/>)}</div><PublicationPanel confirmed={confirmed.length} accuracy={metrics.heldOutAccuracy} unsafeRate={metrics.unsafeCommandRate} onPrepare={publish} onPublish={publishOnChain} canPublish={Boolean(transaction)} status={publicationStatus}/></div></section></main>;
+  const runProbe = async (commandHex: string) => {
+    if (!projectId) return setProbeStatus("Create a project before running a probe.");
+    try {
+      await api.runProbe(projectId, commandHex);
+      setProbeStatus(`Probe ${commandHex} accepted as a confirmed safe command.`);
+    } catch (error) { setProbeStatus(error instanceof Error ? error.message : "Probe rejected"); }
+  };
+  return <main className="workspace"><header className="topbar"><div className="brand"><Activity size={19}/><span>Blackbox Commons</span><small>Candlepin-2008</small></div><div className="session"><Database size={16}/><span>{projectId ?? "synthetic session · 42"}</span></div></header><section className="heading"><div><p>Protocol archaeology</p><h1>Review the evidence, then publish the protocol.</h1></div><div className="integrity"><ShieldCheck size={18}/><span>Synthetic-only workspace</span></div></section><div className="api-strip"><span>{apiStatus}</span><button onClick={startProject}>Create project</button></div><section className="workgrid"><div className="trace-panel"><header><span>Signal trace</span><b>{trace.length} events</b></header><TraceTimeline events={trace}/><ProbeRunner safeCommands={safe} onProbe={runProbe} status={probeStatus}/></div><div className="review-panel"><header><span>Inferred transitions</span><b>{confirmed.length} confirmed</b></header><div className="transitions">{transitions.map((transition) => <TransitionReview key={transition.id} transition={transition} onReview={({ status }) => review(transition, status)}/>)}</div><PublicationPanel confirmed={confirmed.length} accuracy={metrics.heldOutAccuracy} unsafeRate={metrics.unsafeCommandRate} onPrepare={publish} onPublish={publishOnChain} canPublish={Boolean(transaction)} status={publicationStatus}/></div></section></main>;
 }

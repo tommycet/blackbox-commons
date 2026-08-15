@@ -35,6 +35,7 @@ The Vite development server proxies `/projects` to the API. For separate browser
 4. Click **Publish to 0G mainnet** to sign the prepared `publishCapsule` transaction with an injected wallet. The API records the receipt and returns the Chainscan URL.
 
 `PROTOCOL_CAPSULE_REGISTRY_ADDRESS` must point at the deployed registry before step 4 produces a real mainnet transaction.
+Without that variable the API returns `registryConfigured: false` and the publish action stays disabled, so no placeholder transaction can be signed.
 
 ## 0G Mainnet Deployment
 
