@@ -31,10 +31,18 @@ export class ProjectRepository {
     return project;
   }
 
-  get(id: string): ProjectRecord | undefined { return this.projects.get(id); }
+  get(id: string): ProjectRecord | undefined {
+    const cached = this.projects.get(id);
+    if (cached || this.databasePath === ":memory:") return cached;
+    const raw = this.query(`SELECT payload FROM projects WHERE id = '${id.replaceAll("'", "''")}'`);
+    if (!raw) return undefined;
+    const project = JSON.parse(raw) as ProjectRecord;
+    this.projects.set(id, project);
+    return project;
+  }
 
   ensure(id: string): ProjectRecord {
-    return this.projects.get(id) ?? (() => {
+    return this.get(id) ?? (() => {
       const project: ProjectRecord = { id, controllerFamily: "Candlepin-2008", traces: [], labels: [], transitions: [], reviewHistory: { actions: [] } };
       this.projects.set(id, project);
       this.persist(project);
@@ -50,5 +58,10 @@ export class ProjectRepository {
   private sql(statement: string): void {
     if (this.databasePath === ":memory:") return;
     execFileSync("sqlite3", [this.databasePath], { input: statement, stdio: ["pipe", "ignore", "ignore"] });
+  }
+
+  private query(statement: string): string | undefined {
+    const output = execFileSync("sqlite3", ["-noheader", "-batch", this.databasePath, statement], { encoding: "utf8" }).trim();
+    return output || undefined;
   }
 }
