@@ -4,7 +4,7 @@ export type { State, Scenario, ScenarioResult } from "./controller.js";
 export { encodeFrame, encodeTraceEvent, computeChecksum, frameToHex, OPCODE_BYTES } from "./codec.js";
 export type { Frame, Opcode } from "./codec.js";
 
-export { getTrainingFixtures, getHeldOutFixtures, deterministicScenarios } from "./fixtures.js";
+export { getTrainingFixtures, getHeldOutFixtures, deterministicScenarios, getHopperTrainingFixtures, getHopperHeldOutFixtures } from "./fixtures.js";
 export type { TraceEvent } from "@blackbox/protocol-core";
 
 export { HopperController } from "./controller.hopper.js";

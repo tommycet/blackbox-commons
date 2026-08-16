@@ -2,8 +2,8 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import { capsuleDigest } from "@blackbox/protocol-crypto";
 import { createHash } from "node:crypto";
-import { buildPublishableCapsule, applyReview, createReviewHistory, challengeCapsule, evaluateHeldOut, inferProtocol, interpret, CHALLENGE_KINDS, type CandidateTransition, type ChallengeKind, type TraceEvent } from "@blackbox/protocol-core";
-import { getHeldOutFixtures, getTrainingFixtures } from "@blackbox/controller";
+import { buildPublishableCapsule, applyReview, createReviewHistory, challengeCapsule, evaluateHeldOut, inferProtocol, interpret, CHALLENGE_KINDS, controllerFamilySchema, type CandidateTransition, type ChallengeKind, type ControllerFamily, type TraceEvent } from "@blackbox/protocol-core";
+import { getHeldOutFixtures, getTrainingFixtures, getHopperHeldOutFixtures, getHopperTrainingFixtures } from "@blackbox/controller";
 import { ProjectRepository } from "./repositories/project-repository.js";
 import type { StorageAdapter } from "./adapters/storage.js";
 import { FakeStorageAdapter } from "./adapters/storage.fake.js";
@@ -37,12 +37,29 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
   const project = (request: { params: { projectId: string } }) => repository.ensure(request.params.projectId);
 
   app.get("/health", async () => ({ status: "ok" }));
-  app.get("/controller/fixtures", async () => ({
-    controllerFamily: "Candlepin-2008" as const,
-    training: (getTrainingFixtures().training_sessions as Array<{ scenario: string; events: TraceEvent[] }>).map(({ scenario, events }) => ({ scenario, events })),
-    heldOut: (getHeldOutFixtures().held_out_sessions as Array<{ scenario: string; events: TraceEvent[] }>).map(({ scenario, events }) => ({ scenario, events })),
-  }));
-  app.post("/projects", async (_request, reply) => reply.code(201).send(repository.create()));
+  app.get<{ Querystring: { family?: string } }>("/controller/fixtures", async (request, reply) => {
+    const requested = request.query.family ?? "Candlepin-2008";
+    const parsed = controllerFamilySchema.safeParse(requested);
+    if (!parsed.success) {
+      return reply.code(400).send({ code: "UNKNOWN_CONTROLLER_FAMILY", message: `Unsupported controller family: ${requested}`, supported: controllerFamilySchema.options });
+    }
+    const hopper = parsed.data === "Hopper-1994";
+    const training = hopper ? getHopperTrainingFixtures() : getTrainingFixtures();
+    const heldOut = hopper ? getHopperHeldOutFixtures() : getHeldOutFixtures();
+    return reply.send({
+      controllerFamily: parsed.data,
+      training: (training.training_sessions as Array<{ scenario: string; events: TraceEvent[] }>).map(({ scenario, events }) => ({ scenario, events })),
+      heldOut: (heldOut.held_out_sessions as Array<{ scenario: string; events: TraceEvent[] }>).map(({ scenario, events }) => ({ scenario, events })),
+    });
+  });
+  app.post<{ Body?: { controllerFamily?: string } }>("/projects", async (request, reply) => {
+    const requested = request.body?.controllerFamily ?? "Candlepin-2008";
+    const parsed = controllerFamilySchema.safeParse(requested);
+    if (!parsed.success) {
+      return reply.code(400).send({ code: "UNKNOWN_CONTROLLER_FAMILY", message: `Unsupported controller family: ${requested}`, supported: controllerFamilySchema.options });
+    }
+    return reply.code(201).send(repository.create(parsed.data));
+  });
   app.post<{ Params: { projectId: string }; Body: { events: TraceEvent[]; labels?: ProjectRecordLabel[] } }>("/projects/:projectId/traces/import", async (request, reply) => {
     const current = project(request);
     current.traces.push(...request.body.events);
@@ -58,7 +75,7 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
   });
   app.post<{ Params: { projectId: string }; Body: { transitionId: string; action: "approve" | "reject"; reviewerAddress: string; notes?: string } }>("/projects/:projectId/reviews", async (request, reply) => {
     const current = project(request);
-    const capsule = current.capsule ?? { schemaVersion: 1 as const, controllerFamily: "Candlepin-2008" as const, states: [], transitions: current.transitions, safeCommandHexes: [], heldOutAccuracy: 0, unsafeCommandRate: 0, humanConfirmedTransitionCount: 0, signerAddress: request.body.reviewerAddress };
+    const capsule = current.capsule ?? { schemaVersion: 1 as const, controllerFamily: current.controllerFamily, states: [], transitions: current.transitions, safeCommandHexes: [], heldOutAccuracy: 0, unsafeCommandRate: 0, humanConfirmedTransitionCount: 0, signerAddress: request.body.reviewerAddress };
     const result = applyReview(capsule, request.body.transitionId, request.body.action, request.body.reviewerAddress, current.reviewHistory);
     current.transitions = result.updatedCapsule.transitions;
     current.reviewHistory = result.reviewHistory;
@@ -76,7 +93,7 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
   });
   app.post<{ Params: { projectId: string }; Body?: { heldOutEvents?: TraceEvent[] } }>("/projects/:projectId/evaluate", async (request, reply) => {
     const current = project(request);
-    const capsule = current.capsule ?? { schemaVersion: 1 as const, controllerFamily: "Candlepin-2008" as const, states: [], transitions: current.transitions, safeCommandHexes: [], heldOutAccuracy: 0, unsafeCommandRate: 0, humanConfirmedTransitionCount: current.transitions.filter((transition) => transition.status === "confirmed").length, signerAddress: "0x0000000000000000000000000000000000000000" };
+    const capsule = current.capsule ?? { schemaVersion: 1 as const, controllerFamily: current.controllerFamily, states: [], transitions: current.transitions, safeCommandHexes: [], heldOutAccuracy: 0, unsafeCommandRate: 0, humanConfirmedTransitionCount: current.transitions.filter((transition) => transition.status === "confirmed").length, signerAddress: "0x0000000000000000000000000000000000000000" };
     const metrics = evaluateHeldOut(capsule, request.body?.heldOutEvents ?? current.traces);
     current.metrics = metrics;
     repository.persist(current);
@@ -96,14 +113,14 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
     if (heldOutEvents.length === 0) {
       return reply.code(409).send({ code: "NO_HELD_OUT_EVIDENCE", message: "Import held-out evidence before challenging the protocol" });
     }
-    const capsule = { schemaVersion: 1 as const, controllerFamily: "Candlepin-2008" as const, states: [], transitions: current.transitions, safeCommandHexes: confirmed.flatMap((transition) => transition.commandHex ? [transition.commandHex] : []), heldOutAccuracy: current.metrics?.heldOutAccuracy ?? 0, unsafeCommandRate: current.metrics?.unsafeCommandRate ?? 0, humanConfirmedTransitionCount: confirmed.length, signerAddress: "0x0000000000000000000000000000000000000000" };
+    const capsule = { schemaVersion: 1 as const, controllerFamily: current.controllerFamily, states: [], transitions: current.transitions, safeCommandHexes: confirmed.flatMap((transition) => transition.commandHex ? [transition.commandHex] : []), heldOutAccuracy: current.metrics?.heldOutAccuracy ?? 0, unsafeCommandRate: current.metrics?.unsafeCommandRate ?? 0, humanConfirmedTransitionCount: confirmed.length, signerAddress: "0x0000000000000000000000000000000000000000" };
     return reply.send(challengeCapsule(capsule, heldOutEvents, kind as ChallengeKind));
   });
   app.post<{ Params: { projectId: string }; Body?: { signerAddress?: string } }>("/projects/:projectId/publications/prepare", async (request, reply) => {
     const current = project(request);
     const metrics = current.metrics ?? { heldOutAccuracy: 0, unsafeCommandRate: 1 };
     try {
-      const capsule = buildPublishableCapsule({ transitions: current.transitions, metrics, signerAddress: request.body?.signerAddress, states: [] });
+      const capsule = buildPublishableCapsule({ transitions: current.transitions, metrics, signerAddress: request.body?.signerAddress, controllerFamily: current.controllerFamily, states: [] });
       const serialized = JSON.stringify(capsule);
       const digest = capsuleDigest(serialized);
       current.capsule = capsule;

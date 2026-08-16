@@ -20,6 +20,7 @@ export interface PublicationMetrics {
 
 export interface PublishInput {
   transitions: CandidateTransition[];
+  controllerFamily?: ProtocolCapsule["controllerFamily"];
   metrics: PublicationMetrics;
   signerAddress?: string;
   states?: string[];
@@ -76,6 +77,7 @@ function normalizeInput(input: ProtocolCapsule | PublishInput): PublishInput {
     },
     signerAddress: input.signerAddress,
     states: input.states,
+    controllerFamily: input.controllerFamily,
     baseCapsule: input,
   };
 }
@@ -108,7 +110,7 @@ export function buildPublishableCapsule(
   const base = normalized.baseCapsule;
   return {
     schemaVersion: base?.schemaVersion ?? 1,
-    controllerFamily: base?.controllerFamily ?? "Candlepin-2008",
+    controllerFamily: normalized.controllerFamily ?? base?.controllerFamily ?? "Candlepin-2008",
     states: normalized.states ?? base?.states ?? [],
     transitions: confirmed,
     safeCommandHexes,

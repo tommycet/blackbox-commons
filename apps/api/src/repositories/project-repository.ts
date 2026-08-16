@@ -1,4 +1,4 @@
-import type { CandidateTransition, ProtocolCapsule, TraceEvent } from "@blackbox/protocol-core";
+import type { CandidateTransition, ControllerFamily, ProtocolCapsule, TraceEvent } from "@blackbox/protocol-core";
 import type { ReviewHistory } from "@blackbox/protocol-core";
 
 interface SQLiteStatement {
@@ -18,7 +18,7 @@ interface SQLiteModule {
 
 export interface ProjectRecord {
   id: string;
-  controllerFamily: "Candlepin-2008";
+  controllerFamily: ControllerFamily;
   traces: TraceEvent[];
   labels: Array<{ eventId: string; observation: TraceEvent["observation"] }>;
   transitions: CandidateTransition[];
@@ -41,7 +41,7 @@ export class ProjectRepository {
     }
   }
 
-  create(controllerFamily: "Candlepin-2008" = "Candlepin-2008"): ProjectRecord {
+  create(controllerFamily: ControllerFamily = "Candlepin-2008"): ProjectRecord {
     const id = `project_${Date.now().toString(36)}_${this.projects.size + 1}`;
     const project: ProjectRecord = { id, controllerFamily, traces: [], labels: [], transitions: [], reviewHistory: { actions: [] } };
     this.projects.set(id, project);
@@ -61,7 +61,7 @@ export class ProjectRepository {
 
   ensure(id: string): ProjectRecord {
     return this.get(id) ?? (() => {
-      const project: ProjectRecord = { id, controllerFamily: "Candlepin-2008", traces: [], labels: [], transitions: [], reviewHistory: { actions: [] } };
+      const project: ProjectRecord = { id, controllerFamily: "Candlepin-2008" as ControllerFamily, traces: [], labels: [], transitions: [], reviewHistory: { actions: [] } };
       this.projects.set(id, project);
       this.persist(project);
       return project;

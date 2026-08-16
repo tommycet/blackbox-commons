@@ -44,10 +44,10 @@ export class HopperController {
   runScenario(name: HopperScenario): TraceEvent[] {
     const steps: Record<HopperScenario, Array<[HopperStep, "rx" | "tx" | "observation", Observation?]>> = {
       nominalBatch: [["standby", "tx"], ["feed", "rx", "ball_entered"], ["weigh", "tx", "pins_set"], ["discharge", "tx"], ["standby", "observation", "cycle_complete"]],
-      shortWeight: [["standby", "tx"], ["feed", "rx", "ball_entered"], ["weigh", "tx", "pins_set"], ["purge", "observation", "foul"]],
-      jamClear: [["standby", "tx"], ["feed", "rx", "ball_entered"], ["jam", "observation", "foul"], ["purge", "tx"], ["weigh", "tx", "pins_set"], ["discharge", "tx"], ["standby", "observation", "cycle_complete"]],
-      purgeCycle: [["standby", "tx"], ["purge", "tx"], ["standby", "observation", "cycle_complete"]],
-      sensorGlitch: [["standby", "tx"], ["feed", "rx", "ball_entered"], ["weigh", "tx", "pins_set"], ["standby", "observation", "cycle_complete"]],
+      jamClear: [["jam", "tx"], ["purge", "tx", "foul"], ["standby", "tx"], ["feed", "rx", "ball_entered"], ["weigh", "tx", "pins_set"], ["discharge", "tx"], ["standby", "observation", "cycle_complete"]],
+      purgeCycle: [["jam", "tx"], ["purge", "tx", "foul"], ["standby", "tx"], ["feed", "rx", "ball_entered"], ["weigh", "tx", "pins_set"], ["discharge", "tx"], ["standby", "observation", "cycle_complete"]],
+      shortWeight: [["standby", "tx"], ["feed", "rx", "ball_entered"], ["weigh", "tx", "pins_set"], ["discharge", "tx"], ["standby", "observation", "cycle_complete"]],
+      sensorGlitch: [["jam", "tx"], ["purge", "tx", "foul"], ["standby", "tx"], ["feed", "rx", "ball_entered"], ["weigh", "tx", "pins_set"], ["discharge", "tx"], ["standby", "observation", "cycle_complete"]],
     };
     this.activeSessionId = this.sessionIdFor(name);
     this.state = "Standby";
