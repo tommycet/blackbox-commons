@@ -11,6 +11,8 @@ import { explainInference } from "./services/explain-inference.js";
 import { attestComputeExplanation } from "./services/compute-attestation.js";
 import type { ComputeAdapter } from "./adapters/compute.js";
 import type { RegistryAdapter } from "./adapters/registry.js";
+import type { AgentAdapter } from "./adapters/agents.js";
+import { ZeroGAgentAdapter } from "./adapters/agents.js";
 import { createZeroGStorageClient, ZeroGStorageAdapter } from "./adapters/storage.js";
 import { chainscanUrl, ZeroGRegistryAdapter } from "./adapters/registry.js";
 import { ZeroGComputeAdapter } from "./adapters/compute.js";
@@ -23,6 +25,7 @@ export interface ApiDependencies {
   storage?: StorageAdapter;
   compute?: ComputeAdapter;
   registry?: RegistryAdapter;
+  agents?: AgentAdapter;
   corsOrigin?: string;
 }
 
@@ -30,6 +33,7 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
   const repository = dependencies.repository ?? new ProjectRepository();
   const storage = dependencies.storage ?? new FakeStorageAdapter("/tmp/blackbox-commons-storage");
   const registry = dependencies.registry ?? configuredRegistry(process.env.PROTOCOL_CAPSULE_REGISTRY_ADDRESS, readZeroGNetwork(process.env));
+  const agents = dependencies.agents ?? configuredAgentRegistry(process.env.CAPSULE_AGENT_REGISTRY_ADDRESS, readZeroGNetwork(process.env));
   const app = Fastify({ logger: false });
   app.register(cors, dependencies.corsOrigin ? { origin: (origin, callback) => callback(null, origin === dependencies.corsOrigin) } : { origin: false });
   app.addHook("onClose", () => repository.close());
@@ -179,6 +183,25 @@ export function buildApp(dependencies: ApiDependencies = {}): FastifyInstance {
     repository.persist(current);
     return reply.send({ ...current.publication, explorerUrl: chainscanUrl(txHash, readZeroGNetwork(process.env).explorerUrl) });
   });
+  app.post<{ Params: { projectId: string } }>("/projects/:projectId/agents/mint", async (request, reply) => {
+    const current = project(request);
+    if (!current.publication?.txHash) return reply.code(409).send({ code: "CAPSULE_NOT_ONCHAIN", message: "Publish the capsule on 0G Chain before tokenizing it as an Agentic ID" });
+    if (!agents) return reply.code(409).send({ code: "AGENT_REGISTRY_NOT_CONFIGURED", message: "Set CAPSULE_AGENT_REGISTRY_ADDRESS to tokenize capsules as Agentic IDs" });
+    const transaction = await agents.buildMintPayload(current.publication.digest, current.publication.version, current.publication.storageRoot);
+    current.agent = { sealedKeyBlob: current.publication.storageRoot };
+    repository.persist(current);
+    return reply.send({ transaction, agentRegistryConfigured: true });
+  });
+  app.post<{ Params: { projectId: string }; Body: { txHash: string; tokenId?: number } }>("/projects/:projectId/agents/receipt", async (request, reply) => {
+    const current = project(request);
+    if (!current.agent) return reply.code(409).send({ code: "AGENT_NOT_PREPARED", message: "Prepare the Agentic ID mint before recording a receipt" });
+    const parsed = z.string().regex(/^0x[0-9a-fA-F]{64}$/).safeParse(request.body.txHash);
+    if (!parsed.success) return reply.code(400).send({ code: "INVALID_TX_HASH", message: "txHash must be a 0x-prefixed 32-byte hex string" });
+    const txHash = parsed.data;
+    current.agent = { ...current.agent, mintTxHash: txHash, tokenId: request.body.tokenId };
+    repository.persist(current);
+    return reply.send({ ...current.agent, explorerUrl: chainscanUrl(txHash, readZeroGNetwork(process.env).explorerUrl) });
+  });
   app.post<{ Params: { projectId: string } }>("/projects/:projectId/compute-attestation", async (request, reply) => {
     const current = project(request);
     if (current.transitions.length === 0) {
@@ -199,6 +222,11 @@ type ProjectRecordLabel = { eventId: string; observation: NonNullable<TraceEvent
 function configuredRegistry(address?: string, network = readZeroGNetwork(process.env)): RegistryAdapter | undefined {
   if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) return undefined;
   return new ZeroGRegistryAdapter(address, network.chainId, network.explorerUrl);
+}
+
+function configuredAgentRegistry(address?: string, network = readZeroGNetwork(process.env)): AgentAdapter | undefined {
+  if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) return undefined;
+  return new ZeroGAgentAdapter(address, network.chainId);
 }
 
 export async function startServer(port = Number(process.env.PORT ?? 3000)): Promise<FastifyInstance> {
@@ -229,6 +257,9 @@ export function createProductionDependencies(environment: NodeJS.ProcessEnv): Ap
     storage: new ZeroGStorageAdapter(createZeroGStorageClient({ indexerUrl: configuration.storageIndexerUrl, blockchainRpc: configuration.evmRpcUrl, signer })),
     registry: new ZeroGRegistryAdapter(configuration.registryAddress, configuration.network.chainId, configuration.network.explorerUrl),
   };
+  if (environment.CAPSULE_AGENT_REGISTRY_ADDRESS && /^0x[0-9a-fA-F]{40}$/.test(environment.CAPSULE_AGENT_REGISTRY_ADDRESS)) {
+    dependencies.agents = new ZeroGAgentAdapter(environment.CAPSULE_AGENT_REGISTRY_ADDRESS, configuration.network.chainId);
+  }
   if (environment.ZERO_G_COMPUTE_API_KEY && environment.ZERO_G_COMPUTE_MODEL) {
     dependencies.compute = new ZeroGComputeAdapter({ apiKey: environment.ZERO_G_COMPUTE_API_KEY, model: environment.ZERO_G_COMPUTE_MODEL });
   }

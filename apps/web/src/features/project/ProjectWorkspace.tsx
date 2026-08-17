@@ -10,6 +10,7 @@ import { ChallengeConsole } from "../challenge/ChallengeConsole";
 import { RecoveryPanel, type RecoveryOutcome } from "../recovery/RecoveryPanel";
 import { ComputePanel } from "../compute/ComputePanel";
 import { CustodyPanel } from "../custody/CustodyPanel";
+import { AgentPanel, type AgentMintResult } from "../agents/AgentPanel";
 import { api, type ComputeAttestation } from "../../lib/api";
 import { decryptCapsuleClient, encryptCapsuleClient } from "../../lib/crypto";
 import { combineRecoveryKey, decodeJwkSecret, encodeJwkSecret, splitRecoveryKey, type CustodyShare } from "../../lib/custody";
@@ -41,6 +42,9 @@ export function ProjectWorkspace() {
   const [custodyRestored, setCustodyRestored] = useState<{ holders: number[]; digestMatchesAnchor: boolean }>();
   const [custodyPending, setCustodyPending] = useState(false);
   const [custodyStatus, setCustodyStatus] = useState<string>();
+  const [agentMinted, setAgentMinted] = useState<AgentMintResult>();
+  const [agentPending, setAgentPending] = useState(false);
+  const [agentStatus, setAgentStatus] = useState<string>();
   const custodyThreshold = 2;
   const confirmed = transitions.filter((transition) => transition.status === "confirmed");
   const safe = confirmed.flatMap((transition) => transition.commandHex ? [transition.commandHex] : []);
@@ -91,6 +95,20 @@ export function ProjectWorkspace() {
       setPassport((current) => current ? { ...current, transactionHash: txHash } : current);
       setPublicationStatus(`Published on 0G: ${chainscanUrl(txHash, transaction.chainId)}`);
     } catch (error) { setPublicationStatus(error instanceof Error ? error.message : "Wallet publication failed"); }
+  };
+  const mintAgent = async () => {
+    if (!projectId) return setAgentStatus("Create a project before minting an Agentic ID.");
+    setAgentPending(true);
+    setAgentStatus(undefined);
+    try {
+      const prepared = await api.mintAgent(projectId);
+      if (!prepared.transaction) throw new Error("Agent registry is not configured on this deployment");
+      const txHash = await submitInjectedTransaction(prepared.transaction);
+      const receipt = await api.recordAgentReceipt(projectId, txHash);
+      setAgentMinted({ tokenId: receipt.tokenId, mintTxHash: receipt.mintTxHash, explorerUrl: receipt.explorerUrl });
+      setAgentStatus("Agentic ID minted: the recovered protocol is now a transferable 0G agent.");
+    } catch (error) { setAgentStatus(error instanceof Error ? error.message : "Agentic ID mint failed"); }
+    finally { setAgentPending(false); }
   };
   const runProbe = async (commandHex: string) => {
     if (!projectId) return setProbeStatus("Create a project before running a probe.");
@@ -181,5 +199,5 @@ export function ProjectWorkspace() {
       setAttesting(false);
     }
   };
-  return <main className="workspace"><header className="topbar"><div className="brand"><Activity size={19}/><span>Blackbox Commons</span><small>{controllerFamily}</small></div><div className="session"><Database size={16}/><span>{projectId ?? "synthetic session · 42"}</span></div></header><section className="heading"><div><p>Protocol archaeology</p><h1>Review the evidence, then publish the protocol.</h1></div><div className="integrity"><ShieldCheck size={18}/><span>Synthetic-only workspace</span></div></section><div className="api-strip"><span>{apiStatus}</span><div className="api-strip__controls"><label htmlFor="family-select">Controller family</label><select id="family-select" value={controllerFamily} onChange={(event) => { setControllerFamily(event.target.value as "Candlepin-2008" | "Hopper-1994"); setProjectId(undefined); setTransitions([]); setTrace([]); setHeldOut([]); setPassport(undefined); setTransaction(undefined); setChallengeResults([]); setRecovery(undefined); setAttestation(undefined); setCustodyShares([]); setCustodyRestored(undefined); setMetrics({ heldOutAccuracy: 0, unsafeCommandRate: 0 }); setApiStatus("Create a synthetic project to begin."); }}><option value="Candlepin-2008">Candlepin-2008</option><option value="Hopper-1994">Hopper-1994</option></select><button onClick={startProject}>Create project</button></div></div><section className="workgrid"><div className="trace-panel"><header><span>Signal trace</span><b>{trace.length} events</b></header><TraceTimeline events={trace}/><ProbeRunner safeCommands={safe} onProbe={runProbe} status={probeStatus}/></div><div className="review-panel"><header><span>Inferred transitions</span><b>{confirmed.length} confirmed</b></header><div className="transitions">{transitions.map((transition) => <TransitionReview key={transition.id} transition={transition} onReview={({ status }) => review(transition, status)}/>)}</div><PublicationPanel confirmed={confirmed.length} accuracy={metrics.heldOutAccuracy} unsafeRate={metrics.unsafeCommandRate} onPrepare={publish} onPublish={publishOnChain} canPublish={Boolean(transaction)} status={publicationStatus}/></div></section><ComputePanel available={transitions.length > 0} attestation={attestation} pending={attesting} onRequest={requestAttestation} status={attestStatus}/><ChallengeConsole enabled={confirmed.length > 0 && heldOut.length > 0} results={challengeResults} pending={challengePending} onChallenge={runChallenge} status={challengeStatus}/>{passport && <ProtocolPassport data={passport}/>}<CustodyPanel available={Boolean(recoveryKeyDigest)} shares={custodyShares} threshold={custodyThreshold} restored={custodyRestored} pending={custodyPending} onSplit={splitCustody} onRestore={restoreFromShares} status={custodyStatus}/><RecoveryPanel available={Boolean(passport)} keyPresent={Boolean(recoveryKeyDigest)} outcome={recovery} pending={recovering} onRecover={recover} status={recoveryStatus}/></main>;
+  return <main className="workspace"><header className="topbar"><div className="brand"><Activity size={19}/><span>Blackbox Commons</span><small>{controllerFamily}</small></div><div className="session"><Database size={16}/><span>{projectId ?? "synthetic session · 42"}</span></div></header><section className="heading"><div><p>Protocol archaeology</p><h1>Review the evidence, then publish the protocol.</h1></div><div className="integrity"><ShieldCheck size={18}/><span>Synthetic-only workspace</span></div></section><div className="api-strip"><span>{apiStatus}</span><div className="api-strip__controls"><label htmlFor="family-select">Controller family</label><select id="family-select" value={controllerFamily} onChange={(event) => { setControllerFamily(event.target.value as "Candlepin-2008" | "Hopper-1994"); setProjectId(undefined); setTransitions([]); setTrace([]); setHeldOut([]); setPassport(undefined); setTransaction(undefined); setChallengeResults([]); setRecovery(undefined); setAttestation(undefined); setCustodyShares([]); setCustodyRestored(undefined); setAgentMinted(undefined); setAgentStatus(undefined); setMetrics({ heldOutAccuracy: 0, unsafeCommandRate: 0 }); setApiStatus("Create a synthetic project to begin."); }}><option value="Candlepin-2008">Candlepin-2008</option><option value="Hopper-1994">Hopper-1994</option></select><button onClick={startProject}>Create project</button></div></div><section className="workgrid"><div className="trace-panel"><header><span>Signal trace</span><b>{trace.length} events</b></header><TraceTimeline events={trace}/><ProbeRunner safeCommands={safe} onProbe={runProbe} status={probeStatus}/></div><div className="review-panel"><header><span>Inferred transitions</span><b>{confirmed.length} confirmed</b></header><div className="transitions">{transitions.map((transition) => <TransitionReview key={transition.id} transition={transition} onReview={({ status }) => review(transition, status)}/>)}</div><PublicationPanel confirmed={confirmed.length} accuracy={metrics.heldOutAccuracy} unsafeRate={metrics.unsafeCommandRate} onPrepare={publish} onPublish={publishOnChain} canPublish={Boolean(transaction)} status={publicationStatus}/></div></section><ComputePanel available={transitions.length > 0} attestation={attestation} pending={attesting} onRequest={requestAttestation} status={attestStatus}/><ChallengeConsole enabled={confirmed.length > 0 && heldOut.length > 0} results={challengeResults} pending={challengePending} onChallenge={runChallenge} status={challengeStatus}/>{passport && <ProtocolPassport data={passport}/>}<CustodyPanel available={Boolean(recoveryKeyDigest)} shares={custodyShares} threshold={custodyThreshold} restored={custodyRestored} pending={custodyPending} onSplit={splitCustody} onRestore={restoreFromShares} status={custodyStatus}/><RecoveryPanel available={Boolean(passport)} keyPresent={Boolean(recoveryKeyDigest)} outcome={recovery} pending={recovering} onRecover={recover} status={recoveryStatus}/><AgentPanel available={Boolean(passport?.transactionHash)} minted={agentMinted} pending={agentPending} onMint={mintAgent} status={agentStatus}/></main>;
 }

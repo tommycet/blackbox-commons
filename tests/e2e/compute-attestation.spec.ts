@@ -28,7 +28,7 @@ test("keeps publication gates independent of Compute output", async ({ page }) =
   await expect(page.getByRole("region", { name: "Attestation result" })).toBeVisible();
 
   // An attestation alone must never unlock publication.
-  await expect(page.getByText("Gated")).toBeVisible();
+  await expect(page.getByText("Gated", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Prepare encrypted capsule" })).toBeDisabled();
 
   const confirmButtons = page.getByRole("button", { name: "Confirm behavior" });

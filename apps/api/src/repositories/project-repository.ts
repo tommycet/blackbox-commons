@@ -26,6 +26,7 @@ export interface ProjectRecord {
   capsule?: ProtocolCapsule;
   metrics?: { heldOutAccuracy: number; unsafeCommandRate: number; coverage?: number };
   publication?: { storageRoot: string; digest: string; version: number; txHash?: string };
+  agent?: { sealedKeyBlob: string; mintTxHash?: string; tokenId?: number };
 }
 
 export class ProjectRepository {

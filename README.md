@@ -11,6 +11,7 @@ Blackbox Commons is built for the 0G Bridge Buildathon. The demo uses a determin
 - One-click browser verification that reads the 0G registry directly by `eth_call`, with no dependency on this project's API.
 - Threshold key custody: 2-of-3 Shamir shares generated in-browser so a lost holder does not destroy a protocol.
 - Attested 0G Compute advisory layer that hashes its own prompt and response and quarantines unconfirmed probe suggestions.
+- ERC-7857 Agentic ID registry (`CapsuleAgentRegistry`): a published capsule is tokenized as a transferable, licensable 0G agent whose encrypted intelligence is the 0G Storage root and whose quality anchor is the 0G Chain digest. Only the onchain publisher can mint; usage licensing (`authorizeUsage`) and lineage-tracked clones work without transferring ownership; transfers re-seal the key with an EIP-712 recipient attestation instead of a trusted oracle.
 - Recovery path that pulls the ciphertext back from 0G Storage, decrypts it in the browser, and re-hashes it against the onchain anchor.
 - AES-256-GCM encrypted capsule envelopes, canonical SHA-256 digests, and 0G Storage adapter.
 - 0G Chain registry contract with local Foundry tests.
@@ -21,6 +22,7 @@ Blackbox Commons is built for the 0G Bridge Buildathon. The demo uses a determin
 
 - A funded 0G mainnet signer to upload encrypted evidence and deploy/publish the registry transaction.
 - A 0G Compute Router API key for optional explanations.
+- `CAPSULE_AGENT_REGISTRY_ADDRESS` after deploying `CapsuleAgentRegistry` (ERC-7857 Agentic ID).
 
 No real hardware support, firmware flashing, marketplace, or generic agent loop is included.
 

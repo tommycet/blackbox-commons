@@ -16,6 +16,11 @@ quality gates is encrypted and published to 0G.
   unsafe-command rate, an empty Storage root, and a duplicate `(digest, version)` pair.
 - **0G Compute** acts strictly as an advisory narrator over transition metadata. Its prompt and
   response are hashed into an attestation, and publication gates never read its output.
+- **0G Agentic ID (ERC-7857)** tokenizes the published capsule in `CapsuleAgentRegistry`: the
+  recovered protocol becomes a transferable, licensable agent whose sealed intelligence is the
+  encrypted Storage root and whose quality anchor is the onchain digest. Minting is restricted to
+  the capsule's onchain publisher; usage licensing and lineage-tracked clones work without
+  transferring ownership; transfers re-seal the key with an EIP-712 recipient attestation.
 
 ## Live Galileo Evidence (chain ID 16602)
 
@@ -48,6 +53,10 @@ quality gates is encrypted and published to 0G.
    without a human-confirmed transition behind it is visibly quarantined and can never execute.
 5. **Survive a lost holder.** Split the recovery key into 2-of-3 Shamir shares in the browser,
    discard one, and restore the capsule from the remaining two.
+6. **Tokenize the protocol as an agent.** After onchain publication, mint the capsule as an
+   ERC-7857 Agentic ID. The mint is refused before the capsule is onchain, and only the capsule's
+   publisher can mint — the agent is the protocol itself, with its encrypted intelligence on
+   0G Storage and its quality record on 0G Chain.
 
 ## Verification, Cold From A Fresh Clone
 

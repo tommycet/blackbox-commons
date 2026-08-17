@@ -32,6 +32,8 @@ export type ApiClient = {
   challenge(projectId: string, kind: ChallengeKind, heldOutEvents: unknown[]): Promise<ChallengeResult>;
   publicationEnvelope(projectId: string): Promise<{ envelope: { iv: string; ciphertext: string; tag: string; digest: string }; storageRoot: string; capsuleDigest: string; version: number }>;
   computeAttestation(projectId: string): Promise<ComputeAttestation>;
+  mintAgent(projectId: string): Promise<{ transaction?: { chainId: number; to: string; data: string; value?: string }; agentRegistryConfigured: boolean }>;
+  recordAgentReceipt(projectId: string, txHash: string, tokenId?: number): Promise<{ mintTxHash: string; tokenId?: number; explorerUrl: string }>;
 };
 
 export const api: ApiClient = {
@@ -80,6 +82,16 @@ export const api: ApiClient = {
     return response.json();
   },
   async recordReceipt(projectId, txHash) { const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/publications/receipt`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ txHash }) }); if (!response.ok) throw new Error("Could not persist publication receipt"); },
+  async mintAgent(projectId) {
+    const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/agents/mint`, { method: "POST" });
+    if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { message?: string }).message ?? "Could not prepare the Agentic ID mint");
+    return response.json();
+  },
+  async recordAgentReceipt(projectId, txHash, tokenId) {
+    const response = await fetch(`${apiBaseUrl()}/projects/${projectId}/agents/receipt`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ txHash, tokenId }) });
+    if (!response.ok) throw new Error("Could not persist the Agentic ID receipt");
+    return response.json();
+  },
 };
 
 function apiBaseUrl(): string {

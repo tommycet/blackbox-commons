@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("confirms four transitions and stores an encrypted capsule", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("Protocol archaeology")).toBeVisible();
-  await expect(page.getByText("Gated")).toBeVisible();
+  await expect(page.getByText("Gated", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByText(/candidates inferred/)).toBeVisible();
