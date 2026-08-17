@@ -19,8 +19,8 @@ export interface ControllerFixtures {
 }
 
 export type ApiClient = {
-  controllerFixtures(): Promise<ControllerFixtures>;
-  createProject(): Promise<{ id: string }>;
+  controllerFixtures(family?: string): Promise<ControllerFixtures>;
+  createProject(controllerFamily?: string): Promise<{ id: string }>;
   importTrace(projectId: string, events: unknown[]): Promise<void>;
   preparePublication(projectId: string): Promise<{ capsule: unknown; digest: string }>;
   publishEnvelope(projectId: string, capsule: unknown, envelope: unknown): Promise<{ storageRoot: string; digest: string; version: number; transaction?: { chainId: number; to: string; data: string; value?: string } }>;
@@ -35,13 +35,14 @@ export type ApiClient = {
 };
 
 export const api: ApiClient = {
-  async controllerFixtures() {
-    const response = await fetch(`${apiBaseUrl()}/controller/fixtures`);
+  async controllerFixtures(family) {
+    const query = family ? `?family=${encodeURIComponent(family)}` : "";
+    const response = await fetch(`${apiBaseUrl()}/controller/fixtures${query}`);
     if (!response.ok) throw new Error("Could not load synthetic controller fixtures");
     return response.json();
   },
-  async createProject() {
-    const response = await fetch(`${apiBaseUrl()}/projects`, { method: "POST" });
+  async createProject(controllerFamily) {
+    const response = await fetch(`${apiBaseUrl()}/projects`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(controllerFamily ? { controllerFamily } : {}) });
     if (!response.ok) throw new Error("Could not create project");
     return response.json();
   },

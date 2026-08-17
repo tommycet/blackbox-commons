@@ -26,6 +26,7 @@ export function ProjectWorkspace() {
   const [transaction, setTransaction] = useState<{ chainId: number; to: string; data: string; value?: string }>();
   const [passport, setPassport] = useState<ProtocolPassportData>();
   const [probeStatus, setProbeStatus] = useState<string>();
+  const [controllerFamily, setControllerFamily] = useState<"Candlepin-2008" | "Hopper-1994">("Candlepin-2008");
   const [challengeResults, setChallengeResults] = useState<ChallengeResult[]>([]);
   const [challengePending, setChallengePending] = useState<ChallengeKind>();
   const [challengeStatus, setChallengeStatus] = useState<string>();
@@ -46,17 +47,17 @@ export function ProjectWorkspace() {
 
   const startProject = async () => {
     try {
-      const fixtures = await api.controllerFixtures();
+      const fixtures = await api.controllerFixtures(controllerFamily);
       const trainingEvents = fixtures.training.flatMap((session) => session.events);
       const heldOutEvents = fixtures.heldOut.flatMap((session) => session.events);
-      const project = await api.createProject();
+      const project = await api.createProject(controllerFamily);
       await api.importTrace(project.id, trainingEvents);
       const inferred = await api.infer(project.id);
       setProjectId(project.id);
       setTrace(trainingEvents);
       setHeldOut(heldOutEvents);
       setTransitions(inferred.transitions as CandidateTransition[]);
-      setApiStatus(`${fixtures.training.length} synthetic sessions imported; ${inferred.transitions.length} candidates inferred.`);
+      setApiStatus(`${fixtures.controllerFamily}: ${fixtures.training.length} synthetic sessions imported; ${inferred.transitions.length} candidates inferred.`);
     } catch { setApiStatus("API unavailable; start the API before creating a project."); }
   };
   const review = async (transition: CandidateTransition, status: "confirmed" | "rejected") => {
@@ -78,7 +79,7 @@ export function ProjectWorkspace() {
       setRecovery(undefined);
       const result = await api.publishEnvelope(projectId, prepared.capsule, encrypted.envelope);
       setTransaction(result.transaction);
-      if (result.transaction) setPassport({ controllerFamily: "Candlepin-2008", traceEventCount: trace.length, confirmedTransitionCount: confirmed.length, heldOutAccuracy: metrics.heldOutAccuracy, unsafeCommandRate: metrics.unsafeCommandRate, capsuleDigest: result.digest, storageRoot: result.storageRoot, version: result.version, chainId: result.transaction.chainId, registryAddress: result.transaction.to });
+      if (result.transaction) setPassport({ controllerFamily, traceEventCount: trace.length, confirmedTransitionCount: confirmed.length, heldOutAccuracy: metrics.heldOutAccuracy, unsafeCommandRate: metrics.unsafeCommandRate, capsuleDigest: result.digest, storageRoot: result.storageRoot, version: result.version, chainId: result.transaction.chainId, registryAddress: result.transaction.to });
       setPublicationStatus(`Encrypted capsule stored at ${result.storageRoot}. Recovery key stays in this browser.`);
     } catch (error) { setPublicationStatus(error instanceof Error ? error.message : "Publication preparation failed"); }
   };
@@ -180,5 +181,5 @@ export function ProjectWorkspace() {
       setAttesting(false);
     }
   };
-  return <main className="workspace"><header className="topbar"><div className="brand"><Activity size={19}/><span>Blackbox Commons</span><small>Candlepin-2008</small></div><div className="session"><Database size={16}/><span>{projectId ?? "synthetic session · 42"}</span></div></header><section className="heading"><div><p>Protocol archaeology</p><h1>Review the evidence, then publish the protocol.</h1></div><div className="integrity"><ShieldCheck size={18}/><span>Synthetic-only workspace</span></div></section><div className="api-strip"><span>{apiStatus}</span><button onClick={startProject}>Create project</button></div><section className="workgrid"><div className="trace-panel"><header><span>Signal trace</span><b>{trace.length} events</b></header><TraceTimeline events={trace}/><ProbeRunner safeCommands={safe} onProbe={runProbe} status={probeStatus}/></div><div className="review-panel"><header><span>Inferred transitions</span><b>{confirmed.length} confirmed</b></header><div className="transitions">{transitions.map((transition) => <TransitionReview key={transition.id} transition={transition} onReview={({ status }) => review(transition, status)}/>)}</div><PublicationPanel confirmed={confirmed.length} accuracy={metrics.heldOutAccuracy} unsafeRate={metrics.unsafeCommandRate} onPrepare={publish} onPublish={publishOnChain} canPublish={Boolean(transaction)} status={publicationStatus}/></div></section><ComputePanel available={transitions.length > 0} attestation={attestation} pending={attesting} onRequest={requestAttestation} status={attestStatus}/><ChallengeConsole enabled={confirmed.length > 0 && heldOut.length > 0} results={challengeResults} pending={challengePending} onChallenge={runChallenge} status={challengeStatus}/>{passport && <ProtocolPassport data={passport}/>}<CustodyPanel available={Boolean(recoveryKeyDigest)} shares={custodyShares} threshold={custodyThreshold} restored={custodyRestored} pending={custodyPending} onSplit={splitCustody} onRestore={restoreFromShares} status={custodyStatus}/><RecoveryPanel available={Boolean(passport)} keyPresent={Boolean(recoveryKeyDigest)} outcome={recovery} pending={recovering} onRecover={recover} status={recoveryStatus}/></main>;
+  return <main className="workspace"><header className="topbar"><div className="brand"><Activity size={19}/><span>Blackbox Commons</span><small>{controllerFamily}</small></div><div className="session"><Database size={16}/><span>{projectId ?? "synthetic session · 42"}</span></div></header><section className="heading"><div><p>Protocol archaeology</p><h1>Review the evidence, then publish the protocol.</h1></div><div className="integrity"><ShieldCheck size={18}/><span>Synthetic-only workspace</span></div></section><div className="api-strip"><span>{apiStatus}</span><div className="api-strip__controls"><label htmlFor="family-select">Controller family</label><select id="family-select" value={controllerFamily} onChange={(event) => { setControllerFamily(event.target.value as "Candlepin-2008" | "Hopper-1994"); setProjectId(undefined); setTransitions([]); setTrace([]); setHeldOut([]); setPassport(undefined); setTransaction(undefined); setChallengeResults([]); setRecovery(undefined); setAttestation(undefined); setCustodyShares([]); setCustodyRestored(undefined); setMetrics({ heldOutAccuracy: 0, unsafeCommandRate: 0 }); setApiStatus("Create a synthetic project to begin."); }}><option value="Candlepin-2008">Candlepin-2008</option><option value="Hopper-1994">Hopper-1994</option></select><button onClick={startProject}>Create project</button></div></div><section className="workgrid"><div className="trace-panel"><header><span>Signal trace</span><b>{trace.length} events</b></header><TraceTimeline events={trace}/><ProbeRunner safeCommands={safe} onProbe={runProbe} status={probeStatus}/></div><div className="review-panel"><header><span>Inferred transitions</span><b>{confirmed.length} confirmed</b></header><div className="transitions">{transitions.map((transition) => <TransitionReview key={transition.id} transition={transition} onReview={({ status }) => review(transition, status)}/>)}</div><PublicationPanel confirmed={confirmed.length} accuracy={metrics.heldOutAccuracy} unsafeRate={metrics.unsafeCommandRate} onPrepare={publish} onPublish={publishOnChain} canPublish={Boolean(transaction)} status={publicationStatus}/></div></section><ComputePanel available={transitions.length > 0} attestation={attestation} pending={attesting} onRequest={requestAttestation} status={attestStatus}/><ChallengeConsole enabled={confirmed.length > 0 && heldOut.length > 0} results={challengeResults} pending={challengePending} onChallenge={runChallenge} status={challengeStatus}/>{passport && <ProtocolPassport data={passport}/>}<CustodyPanel available={Boolean(recoveryKeyDigest)} shares={custodyShares} threshold={custodyThreshold} restored={custodyRestored} pending={custodyPending} onSplit={splitCustody} onRestore={restoreFromShares} status={custodyStatus}/><RecoveryPanel available={Boolean(passport)} keyPresent={Boolean(recoveryKeyDigest)} outcome={recovery} pending={recovering} onRecover={recover} status={recoveryStatus}/></main>;
 }
