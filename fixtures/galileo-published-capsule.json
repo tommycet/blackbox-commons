@@ -84,11 +84,11 @@
     "heldOutAccuracy": 1,
     "unsafeCommandRate": 0,
     "humanConfirmedTransitionCount": 4,
-    "signerAddress": "0x0000000000000000000000000000000000000000"
+    "signerAddress": "0x12E23477c3eDD07b2F9585e61BFC7b4Fc9AEFcb9"
   },
   "registry": {
-    "digest": "0d2c047adde9ab3585cc4f28a91f72da1b28cc1fa45b6afb14eb5a7e36218418",
-    "storageRoot": "0x7bba43ac645120c0a7dea8234f4a092da3e4cdc93acd92b1a50b361ad4af0b8d",
+    "digest": "9276ffc3a86e01b07c0e88fa7f95a9e6ed08092736e0389b86647fc40b502212",
+    "storageRoot": "0xb584750067303ab84e7bd86f1ea8693135c109c2cab0e0c65e4d56a449a49fd9",
     "version": 1,
     "heldOutAccuracy": 1,
     "unsafeCommandRate": 0
@@ -96,9 +96,12 @@
   "provenance": {
     "network": "0G Galileo Testnet",
     "chainId": 16602,
-    "registryAddress": "0x024a526c3bDb22219545589d20ed343435EF22e6",
-    "publishTransaction": "0x0579097b0634b8adc7c67e2b194d974721216e12192316b4965f103b59955eab",
-    "explorer": "https://chainscan-galileo.0g.ai/tx/0x0579097b0634b8adc7c67e2b194d974721216e12192316b4965f103b59955eab",
+    "registryAddress": "0x3e3348ec80c68c290a4113fdaf656158c23dfe33",
+    "publishTransaction": "0xfa2b41f89cea43e627efb698735735aa8a05e64d4d5ce66a3de897e7f88b364b",
+    "explorer": "https://chainscan-galileo.0g.ai/tx/0xfa2b41f89cea43e627efb698735735aa8a05e64d4d5ce66a3de897e7f88b364b",
+    "agentRegistryAddress": "0x66e17c7df373ef1446c0ea5f1877fa2ed443d133",
+    "agentMintTransaction": "0x3bff06a27c02b5b622701df84e7db3a246b09133dc1e939b6f4ff5e3ef7aba1c",
+    "agentTokenId": 1,
     "note": "Anchored on Galileo testnet. Not mainnet evidence."
   }
 }

@@ -48,14 +48,25 @@ Blackbox Commons is not an AI wrapper or generic agent. It addresses a concrete 
 
 ## Live Galileo Evidence
 
+### Current rehearsal (2026-08-17, wallet 0x12E2…Fcb9)
+
+- ProtocolCapsuleRegistry: `0x3e3348ec80c68c290a4113fdaf656158c23dfe33`
+- CapsuleAgentRegistry (ERC-7857 Agentic ID): `0x66e17c7df373ef1446c0ea5f1877fa2ed443d133`
+- Encrypted Storage root: `0xb584750067303ab84e7bd86f1ea8693135c109c2cab0e0c65e4d56a449a49fd9`
+- Capsule digest: `9276ffc3a86e01b07c0e88fa7f95a9e6ed08092736e0389b86647fc40b502212`
+- Publication transaction: `0xfa2b41f89cea43e627efb698735735aa8a05e64d4d5ce66a3de897e7f88b364b`
+- Agentic ID mint transaction (token #1): `0x3bff06a27c02b5b622701df84e7db3a246b09133dc1e939b6f4ff5e3ef7aba1c`
+- Held-out accuracy: `1.0`
+- Unsafe-command rate: `0`
+
+[Open the live publication on Galileo Chainscan](https://chainscan-galileo.0g.ai/tx/0xfa2b41f89cea43e627efb698735735aa8a05e64d4d5ce66a3de897e7f88b364b) · [Open the Agentic ID mint](https://chainscan-galileo.0g.ai/tx/0x3bff06a27c02b5b622701df84e7db3a246b09133dc1e939b6f4ff5e3ef7aba1c)
+
+### Earlier rehearsal (2026-08-15)
+
 - Registry: `0x024a526c3bDb22219545589d20ed343435EF22e6`
 - Encrypted Storage root: `0x7bba43ac645120c0a7dea8234f4a092da3e4cdc93acd92b1a50b361ad4af0b8d`
 - Capsule digest: `0d2c047adde9ab3585cc4f28a91f72da1b28cc1fa45b6afb14eb5a7e36218418`
 - Publication transaction: `0x0579097b0634b8adc7c67e2b194d974721216e12192316b4965f103b59955eab`
-- Held-out accuracy: `1.0`
-- Unsafe-command rate: `0`
-
-[Open the live publication on Galileo Chainscan](https://chainscan-galileo.0g.ai/tx/0x0579097b0634b8adc7c67e2b194d974721216e12192316b4965f103b59955eab).
 
 ## Honest Boundary
 
