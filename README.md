@@ -26,6 +26,24 @@ Blackbox Commons is built for the 0G Bridge Buildathon. The demo uses a determin
 
 No real hardware support, firmware flashing, marketplace, or generic agent loop is included.
 
+## Quick Start (judge run, < 2 minutes)
+
+```bash
+git clone https://github.com/tommycet/blackbox-commons.git
+cd blackbox-commons
+pnpm install
+pnpm --filter @blackbox/api dev &      # deterministic API on :3000 (fake storage, no keys needed)
+pnpm --filter @blackbox/web dev        # workspace on :5173
+```
+
+Open http://localhost:5173, pick a controller family, click **Create project**, confirm four
+transitions, then **Prepare encrypted capsule**. Everything up to the onchain publish runs with
+zero credentials; the publish and Agentic ID mint buttons activate only when a registry address
+is configured and a wallet is connected.
+
+Full verification from a fresh clone: `pnpm lint && pnpm test && pnpm test:e2e`, plus
+`cd contracts && forge test` (24 contract tests) — see `docs/reproduction.md`.
+
 See `docs/architecture.md` and `docs/reproduction.md` for system boundaries, verification, and the mainnet evidence checklist.
 
 Start with [the Galileo testnet rehearsal](docs/galileo-rehearsal.md) before deploying to mainnet.
