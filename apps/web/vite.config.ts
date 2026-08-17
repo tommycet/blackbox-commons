@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   envDir: "../..",
   plugins: [react()],
-  server: { proxy: { "/projects": "http://127.0.0.1:3000", "/controller": "http://127.0.0.1:3000" } },
+  server: { allowedHosts: true, proxy: { "/projects": "http://127.0.0.1:3000", "/controller": "http://127.0.0.1:3000" } },
   build: { chunkSizeWarningLimit: 700 },
   test: { environment: "jsdom" },
 });
